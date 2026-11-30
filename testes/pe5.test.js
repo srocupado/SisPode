@@ -424,6 +424,51 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
     ok(/15 buscas e 8 páginas abertas nas pesquisas/.test(hw) && H.pe5ResumoLeituraWeb([{ web: true }]) === '' && /o provedor recusou a leitura de páginas/.test(H.pe5ResumoLeituraWeb([{ web: true, buscas: 1, paginas: 0, avisos: ['O provedor recusou a leitura de páginas (x); a pesquisa foi feita só com a busca.'] }])), 'a conferência informa buscas e páginas abertas pelo modelo, e se a leitura de páginas foi recusada');
   }
 
+  console.log('\n== 9. varredura de 26/11/2026: atores com a mesma sigla, rodada que falha, numeração ==');
+  {
+    const J = (...listas) => PL.pe5JuntarDebates(...listas.map(l => ({ atores: l.map(([ator, posicao], i) => ({ id: `Q${i + 1}`, ator, posicao })) })));
+    const nomes = r => r.atores.map(a => `${a.ator} [${a.posicao}]`).join(' | ');
+    // (A2) a sigla do partido ou da UF ao lado de um nome não diz QUEM é
+    const dois = J([['Deputado João Silva (PT)', 'favorável']], [['Deputada Maria Souza (PT)', 'contrário']]);
+    ok(nomes(dois) === 'Deputado João Silva (PT) [favorável] | Deputada Maria Souza (PT) [contrário]' && !dois.avisos.length, 'dois deputados do mesmo partido são DOIS atores, cada um com a sua posição (antes: um só, "Maria Souza, favorável")');
+    ok(J([['João Silva (PT)', 'favorável']], [['Maria Souza (PT)', 'contrário'], ['PT', 'contrário']]).atores.length === 3, 'sem o cargo no nome também: a sigla do partido não funde as pessoas nem as junta ao próprio partido');
+    ok(J([['Governo de Minas Gerais (MG)', 'favorável']], [['Assembleia Legislativa (MG)', 'contrário']]).atores.length === 2 && J([['Governador Fulano (SP)', 'favorável']], [['Prefeita Beltrana (SP)', 'contrário']]).atores.length === 2, 'a UF entre parênteses também não: dois órgãos do mesmo estado são dois atores');
+    ok(J([['Confederação Nacional da Indústria (CNI), presidente Ricardo Alban', 'contrário']], [['CNI', 'contrário'], ['Confederação Nacional da Indústria (CNI)', 'contrário']]).atores.length === 1 && J([['Instituto de Defesa de Consumidores (Idec)', 'favorável']], [['Idec', 'favorável']]).atores.length === 1,
+      'a sigla da ENTIDADE continua juntando: "Confederação Nacional da Indústria (CNI)", "CNI" e a mesma com o presidente são um ator só');
+    ok(J([['Senador Eduardo Braga (MDB-AM), relator no Senado', 'favorável']], [['Eduardo Braga', 'favorável']]).atores.length === 1 && J([['Senador Rogerio Marinho', 'contrário']], [['Rogerio Marinho', 'contrário']]).atores.length === 1, 'a mesma pessoa com e sem cargo, partido e aposto continua sendo uma');
+    ok(J([['Partido dos Trabalhadores (PT)', 'favorável']], [['PT', 'favorável'], ['Bancada do PT (PT)', 'favorável']]).atores.length === 1, 'quando o ator É o partido, a sigla vale: "Partido dos Trabalhadores (PT)", "PT" e "Bancada do PT (PT)" são um só');
+    // (M8) número novo depois do MAIOR já usado
+    const som = PL.pe5SomarPesquisa([{ id: 'W1', l: 'a' }, { id: 'W2', l: 'b' }, { id: 'W4', l: 'd' }, { id: 'W5', l: 'e' }], [{ l: 'f' }, { l: 'a' }, { l: 'g' }], 'W', x => x.l);
+    ok(som.map(x => x.id).join() === 'W1,W2,W4,W5,W6,W7' && new Set(som.map(x => x.id)).size === som.length, 'lista com um número faltando (item sem fonte descartado): os novos seguem o maior número, sem repetir "W5"; o repetido não entra');
+    ok(PL.pe5SomarPesquisa(undefined, [{ l: 'c' }], 'H', x => x.l)[0].id === 'H1' && PL.pe5SomarPesquisa([{ l: 'a' }, { l: 'b' }], [{ l: 'c' }], 'R', x => x.l)[2].id === 'R3', 'lista vazia começa em 1; lista sem números segue a contagem');
+    // (M7) rodada complementar que FALHA não é "procurou e não achou"
+    const etapas = [];
+    const falha = await gerarReferencia({ onChamada: c => etapas.push(c.etapa), respostas: { 'pesquisa-complementar': 'isto não é JSON' } });
+    ok(!falha.p.erro && etapas.filter(e => /^pesquisa-complementar/.test(e)).join() === 'pesquisa-complementar,pesquisa-complementar-2', 'a 1ª rodada falha (resposta que não se lê): a 2ª roda assim mesmo — e, como procurou e não trouxe nada novo, a 3ª não');
+    ok(/Esta é a 2ª tentativa/.test(falha.prompts['pesquisa-complementar-2']) && falha.p.pesquisa.internacional.avisos.some(a => /pesquisa-complementar\) não devolveu resultado utilizável/.test(a)), 'e a falha fica registrada nos avisos da pesquisa');
+    const etapas3 = [];
+    await gerarReferencia({ onChamada: c => etapas3.push(c.etapa), respostas: { 'pesquisa-complementar': 'x', 'pesquisa-complementar-2': 'y', 'pesquisa-complementar-3': 'z' } });
+    ok(etapas3.filter(e => /^pesquisa-complementar/.test(e)).length === 3, 'três rodadas que falham: para na terceira (o teto continua valendo)');
+  }
+
+  console.log('\n== 10. varredura de 26/11/2026: os pequenos da NTA ==');
+  {
+    ok(/TODOS, no mínimo seis quando a pesquisa os trouxer/.test(prompts['redacao-1b']) && !/no mínimo cinco/.test(Object.values(prompts).join('\n')), 'a redação pede os mesmos seis países que a conferência cobra (dizia "no mínimo cinco")');
+    // "a busca foi refeita" só quando foi
+    const at = n => Array.from({ length: n }, (_, i) => ({ ator: `Ator ${i}`, posicao: i % 2 ? 'favorável' : 'contrário' }));
+    const base8 = { doc: {}, leitura: {}, coleta: {}, pesquisa: { debate: { atores: at(12) }, internacional: { jurisdicoes: [] }, contexto: { jurisprudencia: [] } } };
+    const semRodada = item(K.pe5Conferir(base8, { hoje: new Date('2026-11-26T15:00:00Z') }), /ao menos vinte atores/).detalhe;
+    const comRodada = item(K.pe5Conferir({ ...base8, chamadas: [{ nome: 'leitura' }, { nome: 'pesquisa-complementar' }] }, { hoje: new Date('2026-11-26T15:00:00Z') }), /ao menos vinte atores/).detalhe;
+    ok(semRodada === '12 ator(es) na pesquisa; o mínimo é vinte. O mapa do debate pode estar incompleto.' && /A busca foi refeita e não localizou mais manifestações: o mapa do debate pode estar incompleto\.$/.test(comRodada),
+      'nota sem rodada complementar (as antigas, ou quando as rodadas falharam) não diz que "a busca foi refeita"; com rodada, diz');
+    // "ADI 4.874" e "ADI 4874" são a mesma decisão
+    const dec = await gerarReferencia({ respostas: { 'pesquisa-complementar': JSON.stringify({ jurisdicoes: [], atores: [], avisos: [],
+      jurisprudencia: [{ tribunal: 'STF', processo: 'ADI 4874', decidiu: 'a mesma, sem o ponto', fonte_nome: 'STF', fonte_url: 'https://portal.stf.jus.br/a' }, { tribunal: 'STF', processo: 'RE 1083955 AgR', decidiu: 'idem', fonte_nome: 'STF', fonte_url: 'https://portal.stf.jus.br/b' },
+        { tribunal: 'STF', processo: 'ADI 5.501', decidiu: 'd', limite: 'l', pertinencia: 'p', data: '01/01/2020', fonte_nome: 'STF', fonte_url: 'https://portal.stf.jus.br/c' }] }) } });
+    const procs = dec.p.pesquisa.contexto.jurisprudencia.map(j => j.processo);
+    ok(procs.length === 4 && procs.filter(x => /4\.?874/.test(x)).length === 1 && procs.filter(x => /1\.?083\.?955/.test(x)).length === 1 && procs.at(-1) === 'ADI 5.501', 'a decisão que volta escrita sem o ponto de milhar ("ADI 4874", "RE 1083955 AgR") é reconhecida como a que já estava; só a nova entra');
+  }
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
