@@ -30,7 +30,6 @@ const { fazerBackup, listarBackups, restaurarFaltantes } = require('./src/backup
 const { consultarPauta, listarReunioesDeliberativas, varrerComissoesPartido } = require('./src/comissoes');
 const { resumoOradoresDaData } = require('./src/oradores');
 const { faltamVotar, formatarFaltantes, formatarFaltantesTexto } = require('./src/faltamvotar');
-const { buscarRecurso, formatarRecurso, aquecerRecursos } = require('./src/recursos');
 const { montarFicha, formatarFatos, resumirFicha } = require('./src/materia');
 const { abrirAta, ataAberta, anotar, apagarNota, descartarAta, fecharAta, ultimaAtaFechada, listarNotas, gerarMensagem, diaBR: diaBRAta, horaBR: horaBRAta } = require('./src/ata');
 const { aplicarUpdate, statusUpdate } = require('./src/autoupdate');
@@ -65,7 +64,6 @@ if (GRUPO_CHAT_ID) {
 bot.api.config.use((prev, method, payload, signal) => prev(method, payloadWhatsApp(method, payload), signal));
 carregarMsgsGrupo();   // registro persistido (Firebase) — vale mesmo com o monitor desligado
 aquecerRegimento();    // pré-carrega o Regimento Interno (consulta instantânea depois)
-aquecerRecursos();     // pré-carrega os recursos (proposições REC) — coleta inicial em 2º plano
 
 const TEXTO_AJUDA =
   'SisPode Bot — Liderança do Podemos na Câmara\n\n' +
@@ -89,7 +87,6 @@ const TEXTO_AJUDA =
   '/quorum — presença AO VIVO no Plenário (painel público do app Infoleg)\n' +
   '/oradores [dd/mm/aaaa] [filtro] — quem falou/foi chamado/aguarda para falar na sessão, por lista (Breves, Lideranças, Discussão/Encaminhamento). Ex.: /oradores · /oradores 15/07/2026 · /oradores breves\n' +
   '/faltamvotar — na votação NOMINAL aberta, quem do Podemos ainda não votou. Admin: /faltamvotar auto on|off — acompanhamento automático: depois que 257 deputados votaram, uma mensagem no grupo com quem do Podemos falta, atualizada a cada 15 segundos\n' +
-  '/recurso <termo> (ou /rec) — busca os recursos protocolados (proposições REC), com o inteiro teor da petição. Ex.: /recurso prejudicialidade de adiamento · /recurso 260/2013\n' +
   '/regimento <artigo|dúvida> (ou /ri) — texto VIGENTE do Regimento Interno. Ex.: /ri 95 · /ri verificação de votação · /ri quantas assinaturas para CPI\n' +
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
@@ -1566,29 +1563,9 @@ async function responderFaltantes(ctx, { textoLivre = false } = {}) {
 }
 bot.command('faltamvotar', cmdFaltamVotar);
 
-// RECURSOS (proposições REC): a peça protocolada contra uma decisão, com
-// número próprio (REC 260/2013).
-async function cmdRecurso(ctx, texto) {
-  const termo = String(texto || '').trim();
-  if (!termo) return ctx.reply(
-    'Uso: /recurso <termo> — ex.: /recurso prejudicialidade de adiamento de discussão\n\n' +
-    'Busca nos recursos protocolados (proposições REC): ementa, subtipo regimental, autor, ' +
-    'despachos e o INTEIRO TEOR da petição.\n\n' +
-    'Também aceita:\n' +
-    '• número exato — /recurso 260/2013\n' +
-    '• artigo do Regimento — /recurso art. 164');
-  await ctx.replyWithChatAction('typing');
-  try {
-    return responderLongo(ctx, formatarRecurso(await buscarRecurso(termo)), null, { md: true });
-  } catch (e) {
-    console.error('/recurso falhou:', e);
-    return ctx.reply(`Erro ao buscar recursos: ${e.message}`);
-  }
-}
-bot.command(['recurso', 'recursos', 'rec'], ctx => cmdRecurso(ctx, ctx.match));
-
 // Resposta regimental: a NORMA (artigos do RICD). Até 30/11/2026 vinha seguida dos precedentes
-// (questões de ordem sobre o tema); a busca de questões de ordem foi retirada do bot, por falta de uso.
+// (questões de ordem sobre o tema); as buscas de questões de ordem e de recursos (proposições REC)
+// foram retiradas do bot, por falta de uso.
 async function respostaRegimental(consulta, { limite = 3, perfil = null } = {}) {
   // Com chave de IA, a seleção é SEMÂNTICA (índice do RICD → artigos); sem
   // chave, ou se a IA falhar, cai na busca lexical (BM25).
@@ -2121,7 +2098,6 @@ function ferramentasDado(userId, perfil) {
         partido: partido || (deputado ? null : 'Podemos'),
         deputado: deputado || null,
       }),
-    recurso: async ({ termo } = {}) => formatarRecurso(await buscarRecurso(String(termo || ''))),
     // O AGENTE recebe mais artigos que o comando: a busca lexical erra a ordem
     // em pergunta longa, e é ele quem tem leitura semântica para escolher o certo.
     regimento: async ({ consulta } = {}) => respostaRegimental(String(consulta || ''), { limite: 4, perfil }),
