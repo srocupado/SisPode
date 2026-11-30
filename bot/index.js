@@ -30,7 +30,6 @@ const { fazerBackup, listarBackups, restaurarFaltantes } = require('./src/backup
 const { consultarPauta, listarReunioesDeliberativas, varrerComissoesPartido } = require('./src/comissoes');
 const { resumoOradoresDaData } = require('./src/oradores');
 const { faltamVotar, formatarFaltantes, formatarFaltantesTexto } = require('./src/faltamvotar');
-const { buscarQO, formatarQO, formatarQOCompacto, aquecerCorpus } = require('./src/questaoordem');
 const { buscarRecurso, formatarRecurso, aquecerRecursos } = require('./src/recursos');
 const { montarFicha, formatarFatos, resumirFicha } = require('./src/materia');
 const { abrirAta, ataAberta, anotar, apagarNota, descartarAta, fecharAta, ultimaAtaFechada, listarNotas, gerarMensagem, diaBR: diaBRAta, horaBR: horaBRAta } = require('./src/ata');
@@ -65,7 +64,6 @@ if (GRUPO_CHAT_ID) {
 // já convertido.
 bot.api.config.use((prev, method, payload, signal) => prev(method, payloadWhatsApp(method, payload), signal));
 carregarMsgsGrupo();   // registro persistido (Firebase) — vale mesmo com o monitor desligado
-aquecerCorpus();       // pré-carrega o acervo de questões de ordem (busca instantânea depois)
 aquecerRegimento();    // pré-carrega o Regimento Interno (consulta instantânea depois)
 aquecerRecursos();     // pré-carrega os recursos (proposições REC) — coleta inicial em 2º plano
 
@@ -91,7 +89,6 @@ const TEXTO_AJUDA =
   '/quorum — presença AO VIVO no Plenário (painel público do app Infoleg)\n' +
   '/oradores [dd/mm/aaaa] [filtro] — quem falou/foi chamado/aguarda para falar na sessão, por lista (Breves, Lideranças, Discussão/Encaminhamento). Ex.: /oradores · /oradores 15/07/2026 · /oradores breves\n' +
   '/faltamvotar — na votação NOMINAL aberta, quem do Podemos ainda não votou. Admin: /faltamvotar auto on|off — acompanhamento automático: depois que 257 deputados votaram, uma mensagem no grupo com quem do Podemos falta, atualizada a cada 15 segundos\n' +
-  '/questaoordem <termo> (ou /qo) — busca questões de ordem do Plenário: a questão, a contradita, a decisão e o recurso. Aceita número (/qo 8/2023), artigo (/qo art. 52) e uma fase só (/qo recurso: prejudicialidade)\n' +
   '/recurso <termo> (ou /rec) — busca os recursos protocolados (proposições REC), com o inteiro teor da petição. Ex.: /recurso prejudicialidade de adiamento · /recurso 260/2013\n' +
   '/regimento <artigo|dúvida> (ou /ri) — texto VIGENTE do Regimento Interno. Ex.: /ri 95 · /ri verificação de votação · /ri quantas assinaturas para CPI\n' +
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
@@ -1569,31 +1566,8 @@ async function responderFaltantes(ctx, { textoLivre = false } = {}) {
 }
 bot.command('faltamvotar', cmdFaltamVotar);
 
-// ---------- /questaoordem <termo> — questões de ordem por palavra-chave ----------
-// Busca no acervo (sistema dedicado da Câmara), cacheado 1h. Cobre todas as
-// fases catalogadas de cada QO. Sem termo, explica.
-async function cmdQuestaoOrdem(ctx, texto) {
-  const termo = String(texto || '').trim();
-  if (!termo) return ctx.reply(
-    'Uso: /questaoordem <termo> — ex.: /qo ata de comissão\n\n' +
-    'Busca em todas as fases da questão de ordem (a questão, a contradita, a decisão e o recurso).\n\n' +
-    'Também aceita:\n' +
-    '• número exato — /qo 8/2023\n' +
-    '• artigo do Regimento — /qo art. 52\n' +
-    '• uma fase só — /qo recurso: prejudicialidade · /qo decisão: quórum · /qo contradita: obstrução');
-  await ctx.replyWithChatAction('typing');
-  try {
-    return responderLongo(ctx, formatarQO(await buscarQO(termo)), null, { md: true });
-  } catch (e) {
-    console.error('/questaoordem falhou:', e);
-    return ctx.reply(`Erro ao buscar questões de ordem: ${e.message}`);
-  }
-}
-bot.command(['questaoordem', 'qo'], ctx => cmdQuestaoOrdem(ctx, ctx.match));
-
-// RECURSOS (proposições REC) — base diferente da de questões de ordem. O
-// "recurso" de que a Casa fala no dia a dia costuma ser este: a peça
-// protocolada contra uma decisão, com número próprio (REC 260/2013).
+// RECURSOS (proposições REC): a peça protocolada contra uma decisão, com
+// número próprio (REC 260/2013).
 async function cmdRecurso(ctx, texto) {
   const termo = String(texto || '').trim();
   if (!termo) return ctx.reply(
@@ -1613,33 +1587,24 @@ async function cmdRecurso(ctx, texto) {
 }
 bot.command(['recurso', 'recursos', 'rec'], ctx => cmdRecurso(ctx, ctx.match));
 
-// Resposta regimental COMPLETA: a NORMA (artigos do RICD) seguida do PRECEDENTE
-// (questões de ordem sobre o mesmo tema). É como o analista de plenário raciocina
-// — a regra e como a Presidência já a aplicou. A busca de QO entra em modo
-// relaxado porque a consulta costuma ser uma pergunta, não uma expressão exata.
+// Resposta regimental: a NORMA (artigos do RICD). Até 30/11/2026 vinha seguida dos precedentes
+// (questões de ordem sobre o tema); a busca de questões de ordem foi retirada do bot, por falta de uso.
 async function respostaRegimental(consulta, { limite = 3, perfil = null } = {}) {
   // Com chave de IA, a seleção é SEMÂNTICA (índice do RICD → artigos); sem
   // chave, ou se a IA falhar, cai na busca lexical (BM25).
   const reg = perfil?.apiKey
     ? await consultarRegimentoIA({ consulta, perfil, limite })
     : await consultarRegimento(consulta, { limite });
-  let texto = formatarRegimento(reg);
-  if (!reg.artigos.length) return texto;
-  try {
-    const qo = await buscarQO(consulta, { limite: 3 });
-    const bloco = formatarQOCompacto(qo);
-    if (bloco) texto += `\n\n${bloco}`;
-  } catch (e) { console.warn('[regimento] precedente falhou:', e.message); }
-  return texto;
+  return formatarRegimento(reg);
 }
 
 // ---------- /regimento <artigo ou dúvida> — texto vigente do RICD ----------
 // Devolve os artigos LITERAIS (regimento é matéria de precisão; o bot mostra a
-// fonte, não parafraseia). Para o precedente da Presidência, use /qo.
+// fonte, não parafraseia).
 async function cmdRegimento(ctx, texto) {
   const consulta = String(texto || '').trim();
   if (!consulta) {
-    return ctx.reply('Uso: /regimento <artigo ou dúvida>\n\nEx.: /regimento 95 · /regimento verificação de votação · /regimento quantas assinaturas para CPI\n\nPara o precedente (como a Presidência já decidiu), use /qo <termo>.');
+    return ctx.reply('Uso: /regimento <artigo ou dúvida>\n\nEx.: /regimento 95 · /regimento verificação de votação · /regimento quantas assinaturas para CPI');
   }
   await ctx.replyWithChatAction('typing');
   try {
@@ -2156,8 +2121,6 @@ function ferramentasDado(userId, perfil) {
         partido: partido || (deputado ? null : 'Podemos'),
         deputado: deputado || null,
       }),
-    questao_ordem: async ({ termo, fase } = {}) =>
-      formatarQO(await buscarQO(String(termo || ''), { fase: fase || undefined })),
     recurso: async ({ termo } = {}) => formatarRecurso(await buscarRecurso(String(termo || ''))),
     // O AGENTE recebe mais artigos que o comando: a busca lexical erra a ordem
     // em pergunta longa, e é ele quem tem leitura semântica para escolher o certo.
@@ -2593,7 +2556,6 @@ const MENU_COMANDOS = [
   { command: 'quorum',         description: 'Presença ao vivo no Plenário (painel público)' },
   { command: 'oradores',       description: 'Quem falou/aguarda na sessão (ex.: /oradores 15/07/2026)' },
   { command: 'faltamvotar',    description: 'Quem do Podemos ainda não votou (na nominal aberta)' },
-  { command: 'questaoordem',   description: 'Buscar questões de ordem por termo (ex.: /qo ata de comissão)' },
   { command: 'regimento',      description: 'Regimento Interno: artigo ou dúvida (ex.: /ri verificação)' },
   { command: 'resumo',         description: 'Resumo da sessão do dia' },
   { command: 'agregar',        description: 'Incluir documentos na conversa da IA' },

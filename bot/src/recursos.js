@@ -1,14 +1,14 @@
 // SisPode — Sistemas Legislativos · Autor: Vinicius Lara (VLQ) · © 2025-2026
 'use strict';
-// RECURSOS (proposições do tipo REC) — base DIFERENTE da de questões de ordem.
+// RECURSOS (proposições do tipo REC).
 //
-// "Recurso" tem dois sentidos na Casa e eu tinha só um deles:
+// "Recurso" tem dois sentidos na Casa:
 //
 //   1. o recurso REGISTRADO DENTRO de uma questão de ordem (campo
-//      txtEmentaRecurso do acervo de QO) — é o que ./questaoordem busca com
-//      {fase:'recurso'};
+//      txtEmentaRecurso do acervo de QO) — o bot buscava este pelo módulo de
+//      questões de ordem, retirado em 30/11/2026 por falta de uso;
 //   2. o RECURSO como PROPOSIÇÃO — "REC 260/2013" —, protocolado contra uma
-//      decisão. Este vive nos Dados Abertos e NÃO estava em lugar nenhum.
+//      decisão. Este vive nos Dados Abertos, e é o que este módulo busca.
 //
 // O segundo é bem maior e cobre situações que nunca aparecem no acervo de QO:
 // recurso contra apreciação conclusiva de comissão, contra apensação, contra
