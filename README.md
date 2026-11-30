@@ -684,8 +684,7 @@ Bot em **Node.js** (grammY) que roda numa máquina da equipe e leva a pauta, as 
 - `/colegio PL 1234/2026` — **ficha de uma proposição avulsa no formato da Reunião de Líderes**, para o analista que precisa, durante a reunião, de algo que não entrou na lista. Responde em duas etapas: os **fatos na hora** (situação, apensação e de quem é o REQ, relatoria, parecer, retorno do Senado, marcações do Podemos — regra fixa, sem chave de IA) e o **resumo por IA em seguida**, com o inteiro teor e as peças do cenário anexados
 - `/ata` — **modo de anotação da Reunião de Líderes**. Com a ata aberta, todo texto (e todo áudio, transcrito) que o analista mandar no privado vira anotação numerada; ao final, `/ata fim` devolve a **mensagem pronta para o WhatsApp da bancada**, no padrão da Liderança (*Amigos,* / *Nesta semana:* / *Próxima semana:* / *⚠️ Atenção:*). A IA escreve a **prosa**; o **formato é montado por código**, e bloco sem anotação correspondente é omitido em vez de preenchido. Junto vão o que ficou de fora e a conferência das proposições citadas — nas duas direções: número que aparece na mensagem e **não** está nas anotações, e número anotado que **ficou fora** da mensagem. As anotações ficam **em disco na máquina do bot**, nunca no Firebase (deliberação interna, mesmo critério das chaves de API), e sobrevivem a reinício. `/ata ver`, `/ata apagar 3`, `/ata descartar`, `/ata ultima`; durante a ata, `?pergunta` fala com a IA sem fechá-la
 
-**Regimento e precedentes**
-- `/questaoordem` (`/qo`) — busca no acervo de **questões de ordem** da Câmara por termo, com ranqueamento BM25 e radicalização em português; aceita filtro por fase (`recurso:`, `decisão:`, `contradita:`) e busca por número
+**Regimento e recursos** (a busca de questões de ordem, `/questaoordem` ou `/qo`, foi retirada em 30/11/2026 por falta de uso, com o acervo, os vetores e os scripts que a alimentavam)
 - `/recurso` — base das proposições de recurso, com o inteiro teor extraído dos PDFs
 - `/regimento` — consulta ao RICD com resposta fundamentada nos artigos
 
@@ -963,8 +962,7 @@ sispode/
         ├── materia.js              # /colegio — ficha de proposição avulsa
         ├── ata.js                  # /ata — anotação da reunião → mensagem da bancada
         ├── reenvio.js              # Repete o envio quando a falha do Telegram é de rede
-        ├── questaoordem.js / recursos.js / busca.js   # Questões de ordem, recursos, ranking BM25
-        ├── qoprecedentes.js / qoembeddings.js         # Verbetes e vetores dos precedentes (gerados)
+        ├── recursos.js / busca.js                  # Recursos (proposições REC), ranking BM25
         ├── regimento.js / ricd.js  # Consulta ao Regimento Interno
         ├── destaques.js            # Destaques (DTQ) para o monitor
         ├── autoupdate.js           # /update: baixa e valida os arquivos do main
