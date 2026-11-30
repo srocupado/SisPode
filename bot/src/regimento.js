@@ -11,8 +11,8 @@
 // A consulta NÃO responde sozinha: devolve os ARTIGOS PERTINENTES em texto
 // literal para quem perguntou (comando) ou para o agente compor a resposta
 // citando-os. Regimento é matéria de precisão — o bot mostra a fonte, não
-// parafraseia sem lastro. (A busca de precedentes em questões de ordem, que complementava
-// esta, foi retirada do bot em 30/11/2026, por falta de uso.)
+// parafraseia sem lastro. (As buscas de questões de ordem e de recursos, que complementavam
+// esta, foram retiradas do bot em 30/11/2026, por falta de uso.)
 
 const { chamarIAtexto, extrairJson } = require('./ia');
 
@@ -85,9 +85,9 @@ function lerEmbutido() {
 // RADICALIZAÇÃO leve (pt-BR). Sem isto, a pergunta não casa com a norma: o
 // artigo escreve "emendas APRESENTADAS em COMISSÃO", a pergunta diz
 // "APRESENTAÇÃO ... COMISSÕES" — tokens diferentes, zero match. O radicalizador
-// e o BM25 vivem em ./busca, compartilhados com a busca de recursos (e, até 30/11/2026, com a
-// de questões de ordem): eram implementações divergentes e a mesma pergunta rendia
-// resultados diferentes em cada comando.
+// e o BM25 vivem em ./busca (até 30/11/2026 eram compartilhados com as buscas de questões de
+// ordem e de recursos, retiradas do bot por falta de uso): eram implementações divergentes e a
+// mesma pergunta rendia resultados diferentes em cada comando.
 let _idx = null;
 
 async function garantirRegimento() {
