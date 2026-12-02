@@ -83,7 +83,7 @@ function pe5QuadroPolitico(G, esc) {
   const u = G.urgencia || {};
   L.push(`<p><b>Fase.</b> ${esc(G.fase?.descricao || '')}${G.status?.situacao ? ` Situação registrada em ${esc(G.status.data)}: ${esc(G.status.situacao)}${G.status.orgao ? ` (${esc(G.status.orgao)})` : ''}.` : ''}</p>`);
   L.push(`<p><b>Regime.</b> ${u.tem ? `${esc(u.tipo.charAt(0).toUpperCase() + u.tipo.slice(1))}${u.aprovadaEm ? `, aprovada em ${esc(u.aprovadaEm)}` : ''}.` : `Sem urgência aprovada (${esc(u.regime || 'regime não informado')}).${u.pedidaEm ? ` Requerimento de urgência apresentado em ${esc(u.pedidaEm)}, ainda não votado.` : ''}`}</p>`);
-  if (G.pauta?.titulo) L.push(`<p><b>Pauta.</b> Consta da pauta de Plenário de ${esc(G.pauta.data || '')}.</p>`);
+  if (G.pauta?.titulo) L.push(`<p><b>Pauta.</b> Consta da pauta de Plenário${G.pauta.data ? ` de ${esc(G.pauta.data)}` : ''}.</p>`);
   const nominais = (G.votacoes || []).filter(v => v.nominal);
   for (const v of nominais) {
     // O Firebase não guarda lista vazia: a NTA reaberta do banco chega sem "abstencao", "obstrucao" e "outros".

@@ -9184,7 +9184,9 @@ async function gerarParecerEspecialista(it) {
       ementa: it.ementa || '', idProposicao: enr.idProposicao || null, docs, temas, hoje: new Date(),
       textoEmVotacao: docsMeta[0]?.rotulo || '', geradoPor: cfg.nomeUsuario || 'equipe',
       disponiveis: emendas.filter(e => !e.anexada).map(e => ({ rotulo: `Emenda — ${e.rotulo}`, url: e.url, motivo: 'emenda não incluída na leitura (são lidas as oito mais recentes)' })),
-      pauta: state.pauta ? { titulo: state.pauta.titulo || state.pauta.nome || '', data: dataPauta } : null,
+      // Nota avulsa ou individual não está em pauta de Plenário: o título dela ("Nota técnica — PL 4675/2025") ia ao
+      // modelo como "consta da pauta", e a NTA saía cobrando uma nota técnica que não existe.
+      pauta: state.pauta && state.pauta.origem !== 'avulsa' ? { titulo: state.pauta.titulo || state.pauta.nome || '', data: dataPauta } : null,
     };
     const io = {
       // `pensar` vem do pipeline: alto na leitura e na redação, médio nas pesquisas e na revisão.

@@ -479,6 +479,14 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
     ok(/2 sim, 1 não/.test(quadro) && !/ERRO|outros/.test(quadro), 'quadro político: bancada sem as listas vazias (como volta do Firebase) não derruba a NTA');
   }
 
+  // Nota avulsa ou individual: o título da entrada não é pauta de Plenário e não vai ao modelo.
+  {
+    const tela = fs.readFileSync(path.join(RAIZ, 'analise.js'), 'utf8');
+    ok(/pauta: state\.pauta && state\.pauta\.origem !== 'avulsa' \? \{ titulo:/.test(tela), 'nota avulsa ou individual não informa "pauta" ao pipeline da NTA');
+    const semData = H.pe5QuadroPolitico({ status: { situacao: 'Pronta para Pauta', data: '02/12/2026' }, fase: { descricao: 'Em Plenário.' }, urgencia: {}, pauta: { titulo: 'Pauta da semana', data: '' } }, H.pe5Esc);
+    ok(/Consta da pauta de Plenário\./.test(semData) && !/Plenário de \./.test(semData), 'quadro político: pauta sem data não imprime "de ."');
+  }
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
