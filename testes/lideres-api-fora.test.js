@@ -79,7 +79,10 @@ const carregar = async (sigla, numero, ano) => { const it = { sigla, numero, ano
   const pec82 = await carregar('PEC', 82, 2007);
   ok(chamadas.api === 1, 'só a 1ª consulta vai à API; depois, 2 min direto pelo portal');
   ok(pec82.idCamara === 354302 && pec82.ementa === 'Ementa PEC 82/2007.' && /codteor=354303$/.test(pec82.urlInteiroTeor) && pec82.dadosPeloPortal, 'id, ementa e inteiro teor');
-  ok(/Apensado do Podemos: PEC 17\/2024 \(Nely Aquino, Renata Abreu\)/.test(pec82.apensacao), `apensado do Podemos achado pela SITUAÇÃO (pai = 0 na busca): ${pec82.apensacao.split('\n')[1]}`);
+  const ap17 = (pec82.apensadosPodemos || []).find(a => a.chave === 'PEC 17/2024');
+  ok(ap17 && ap17.autores.join(', ') === 'Nely Aquino, Renata Abreu', `apensado com assinaturas do Podemos achado pela SITUAÇÃO (pai = 0 na busca): ${JSON.stringify(ap17)}`);
+  // 02/12/2026: PEC só conta como do Podemos com o 1º signatário da bancada — na PEC 17/2024 ele é do PSD.
+  ok(ap17 && ap17.primeiroPodemos === false && !/Apensado do Podemos/.test(pec82.apensacao), `…mas PEC assinada junto (7ª e 9ª assinaturas) não vira "Apensado do Podemos": ${JSON.stringify(pec82.apensacao)}`);
   ok(!/452/.test(pec82.apensacao.split('\n')[1] || '') && /^Principal \(com apensados\)\./.test(pec82.apensacao), 'apensado sem Podemos não entra na lista; principal com apensados');
   ok(/Não apurada — a API/.test(pec82.situacao) && pec82.situacaoFalhou && /Não apurado/.test(pec82.parecerFato), 'urgência e parecer: NÃO apurados, nunca "não há"');
 

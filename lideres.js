@@ -741,8 +741,7 @@ async function carregarDadosDaProposicao(it) {
   }
   const req = await alvoDoREQ(it);
   it.apensacao = [frasePapel(it), fraseUrgenciaREQ(it, req),
-    it.apensadosPodemos.length
-      ? `Apensado do Podemos: ${it.apensadosPodemos.map(a => `${a.chave} (${a.autores.join(', ')})`).join('; ')}.` : '',
+    linhaApensadosPodemos(apensadosPodemosValidos(it), autoresDoApensado),
     it.apensadosVarreduraLimitada
       ? `Varredura de apensados limitada aos ${MAX_APENSADOS_VARRIDOS} mais recentes.` : '',
   ].filter(Boolean).join('\n');
@@ -1041,7 +1040,11 @@ async function carregarDadosPeloPortal(it, erroApi) {
       if (arv) {
         it.papel = { apensada: false, temApensados: arv.apensados.length > 0 };
         it.apensadosPodemos = arv.apensados
-          .map(h => ({ chave: `${String(h.siglaProposicao).toUpperCase()} ${h.numero}/${h.ano}`, autores: autoresDaBusca(h).filter(a => String(a.siglaPartido).toUpperCase() === SIGLA_PODEMOS && naBancada(a)).map(a => a.nome) }))
+          .map(h => {
+            const pode = autoresDaBusca(h).filter(a => String(a.siglaPartido).toUpperCase() === SIGLA_PODEMOS && naBancada(a));
+            const primeiro = pode.filter(a => Number(a.numSequencial) === 1).map(a => a.nome);
+            return { chave: `${String(h.siglaProposicao).toUpperCase()} ${h.numero}/${h.ano}`, autores: pode.map(a => a.nome), primeiroPodemos: primeiro.length > 0, autorPodemos: primeiro[0] || '' };
+          })
           .filter(a => a.autores.length);
         it.apensadosVarreduraLimitada = arv.truncado;
       } else {
@@ -1050,7 +1053,7 @@ async function carregarDadosPeloPortal(it, erroApi) {
       }
     }
     it.apensacao = [apensacaoFato || frasePapel(it),
-      it.apensadosPodemos.length ? `Apensado do Podemos: ${it.apensadosPodemos.map(a => `${a.chave} (${a.autores.join(', ')})`).join('; ')}.` : '',
+      linhaApensadosPodemos(apensadosPodemosValidos(it), autoresDoApensado),
       it.apensadosVarreduraLimitada ? 'Varredura de apensados limitada às 80 primeiras.' : '',
       '(Apensação pela busca do portal; API da Câmara fora do ar.)',
     ].filter(Boolean).join('\n');
@@ -1180,7 +1183,8 @@ async function apensadosDoPodemos(idCamara) {
     const autores = await autoresDetalhados(r.id);
     const pode = autores.filter(a => a.isPodemos);
     if (pode.length) {
-      achados.push({ chave: `${r.siglaTipo} ${r.numero}/${r.ano}`, autores: pode.map(a => a.nome) });
+      const primeiro = papeisPodemos(autores).autor;
+      achados.push({ chave: `${r.siglaTipo} ${r.numero}/${r.ano}`, autores: pode.map(a => a.nome), primeiroPodemos: primeiro.length > 0, autorPodemos: primeiro[0] || '' });
     }
   }
   return { achados, truncado: candidatos.length > varridos.length };
@@ -2378,10 +2382,10 @@ function linhaHTML(it) {
   const etiquetas = etiquetasDe(it).map(t => `<span class="lid-marca">${esc(t)}</span>`).join('');
   const badgesPode =
     ((it.solicitacaoPodemos || []).length ? `<span class="lid-badge-pauta" title="Coluna Solicitações de Pauta da lista: ${esc(it.extrasPdf?.solicitacoes || '')}">${esc(rotuloPautaPodemos(it.solicitacaoPodemos))}</span>` : '') +
-    (it.autoriaPodemos ? `<span class="lid-badge-pode">★ ${it.autoriaPrincipalPodemos === false ? 'Coautoria' : 'Autoria'} Podemos</span>` : '') +
+    (autoriaPodemosVale(it) ? `<span class="lid-badge-pode">★ ${rotuloAutoriaPodemosItem(it)} Podemos</span>` : '') +
     (it.relatorPodemos ? '<span class="lid-badge-rel">Relatoria Podemos</span>' : '') +
     (it.comissaoMistaPodemos || []).map(p => `<span class="lid-badge-rel" title="Na célula Relator da lista">${esc(rotuloComissaoMista(p))}</span>`).join('') +
-    (it.apensadosPodemos || []).map(a => `<span class="lid-badge-apens">Apensado Podemos: ${esc(a.chave)}</span>`).join('');
+    apensadosPodemosValidos(it).map(a => `<span class="lid-badge-apens">Apensado Podemos: ${esc(a.chave)}</span>`).join('');
   const erro = it.erro ? `<span class="lid-erro-msg">${esc(it.erro)}</span>` : '';
   const avisoTxt = avisosDe(it);
   const aviso = avisoTxt ? `<span class="lid-erro-msg" style="color:var(--amarelo)">${esc(avisoTxt)}</span>` : '';
@@ -2569,81 +2573,129 @@ function atualizarProgresso(feitos, total, rotulo = '') {
 //  MENSAGEM WHATSAPP — "Projetos do Podemos" (espelho do botão do Plenário)
 // ============================================================
 const itemDoPodemosLideres = it =>
-  !!it.autoriaPodemos || !!it.relatorPodemos || (it.apensadosPodemos || []).length > 0 || (it.comissaoMistaPodemos || []).length > 0
+  autoriaPodemosVale(it) || !!it.relatorPodemos || apensadosPodemosValidos(it).length > 0 || (it.comissaoMistaPodemos || []).length > 0
   || (it.solicitacaoPodemos || []).length > 0;
 const rotuloComissaoMista = p => `${p.papel} da comissão mista: ${p.nome} (Podemos)`;
 
-// ---------- Quem assinou o requerimento de urgência e o recurso (02/12/2026) ----------
-// A mensagem passou a dizer de quem é o requerimento de urgência (ou o recurso) do item e de quem é o projeto,
-// separando autoria e coautoria do Podemos como o botão do Plenário. Requerimento ou recurso assinado por
-// deputado do Podemos também põe o item na mensagem. As assinaturas são buscadas ao copiar e ficam guardadas
-// no item (reqUrgAut / recAut), junto com o rótulo — se a situação passar a citar outro requerimento, busca de novo.
+// ---------- Autoria do Podemos: recurso e PEC (02/12/2026) ----------
+// A mensagem de WhatsApp separa autoria e coautoria do Podemos como o botão do Plenário, com os nomes da bancada em negrito.
+//   · Recurso (item "REC 11/2026 (Principal: PL …)"): diz quem assinou o recurso e, em seguida, de quem é o projeto.
+//     As assinaturas do recurso são buscadas na Câmara e ficam guardadas no item (recAut).
+//   · PEC: precisa de 171 assinaturas, e assinar junto não é autoria que a Liderança queira destacar. PEC — a do
+//     item ou a apensada — só conta como do Podemos quando o PRIMEIRO signatário é da bancada, e só ele é nomeado.
+//     A regra vale na mensagem, nos selos da tabela, na coluna de apensação e no PDF.
+//   · A autoria do requerimento de urgência chegou a sair na mensagem e foi retirada no mesmo dia, a pedido.
 const recDe = txt => {
   const m = String(txt || '').match(/\bREC\.?\s*n?\.?\s*[º°]?\s*(\d{1,5})\s*\/\s*(\d{4})/i);
   return m ? { numero: +m[1], ano: +m[2], rotulo: `REC ${+m[1]}/${m[2]}` } : null;
 };
-const reqUrgenciaDe = it => reqDe(it.situacao) || reqDe(it.regimePdf);
 const assinaturaVale = (guardada, ref) => !!guardada && !!ref && guardada.rotulo === ref.rotulo;
 const assinouPodemos = a => !!a && ((a.autor || []).length > 0 || (a.coautores || []).length > 0);
-/** O item entra na mensagem: é do Podemos pela matéria, ou pelo requerimento de urgência ou recurso assinado pela bancada. */
+const ehPEC = chave => /^PEC\b/i.test(String(chave || ''));
+/** Autor (1º signatário) e coautores do Podemos na matéria do item. */
+const papelPodemosDoItem = it => it.autoresPodemosPapel
+  || (it.autoriaPrincipalPodemos === false ? { coautores: it.autoresPodemos || [] } : { autor: it.autoresPodemos || [] });
+/** A autoria da matéria conta como do Podemos? Em PEC, só com o 1º signatário da bancada. */
+const autoriaPodemosVale = it => !!it.autoriaPodemos && (!ehPEC(it.chave) || (papelPodemosDoItem(it).autor || []).length > 0);
+/** Os nomes do selo de autoria: em PEC, só o 1º signatário. */
+const nomesAutoriaPodemos = it => ehPEC(it.chave) ? (papelPodemosDoItem(it).autor || []) : (it.autoresPodemos || []);
+const rotuloAutoriaPodemosItem = it => !ehPEC(it.chave) && it.autoriaPrincipalPodemos === false ? 'Coautoria' : 'Autoria';
+/** Apensados que contam como do Podemos: PEC apensada só entra com o 1º signatário da bancada (não conferido = não entra). */
+const apensadosPodemosValidos = it => (it.apensadosPodemos || []).filter(a => !ehPEC(a.chave) || a.primeiroPodemos === true);
+const autoresDoApensado = a => ehPEC(a.chave) ? [a.autorPodemos].filter(Boolean) : (a.autores || []);
+/** A linha "Apensado do Podemos: …" da coluna de apensação ('' sem apensados). */
+const linhaApensadosPodemos = (lista, nomesDe) => lista.length
+  ? `Apensado do Podemos: ${lista.map(a => `${a.chave} (${nomesDe(a).join(', ')})`).join('; ')}.` : '';
+/** O item entra na mensagem: é do Podemos pela matéria, ou pelo recurso assinado pela bancada. */
 const itemDoPodemosMensagem = it => itemDoPodemosLideres(it)
-  || (assinaturaVale(it.reqUrgAut, reqUrgenciaDe(it)) && assinouPodemos(it.reqUrgAut))
   || (assinaturaVale(it.recAut, recDe(it.celulaProp)) && assinouPodemos(it.recAut));
 
-/** Quem assinou um requerimento ou recurso: { rotulo, autor, coautores (só Podemos), primeiro, total }.
- *  null = a Câmara não tem o documento. Lança erro quando a consulta falha — "não achei" não é "não assinou". */
-async function assinaturasDe(sigla, ref, citada) {
-  const r = await fetch(`${API_BASE}/proposicoes?siglaTipo=${sigla}&numero=${ref.numero}&ano=${ref.ano}&itens=100`);
+/** Assinaturas de uma proposição pelo número: [{ nome, ordem, isPodemos }] em ordem de assinatura.
+ *  null = a Câmara não tem. Lança erro quando a consulta falha — "não achei" não é "não assinou". */
+async function assinaturasPorNumero(sigla, numero, ano) {
+  const r = await fetch(`${API_BASE}/proposicoes?siglaTipo=${sigla}&numero=${numero}&ano=${ano}&itens=5`);
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  let cand = (await r.json()).dados || [];
-  if (sigla === 'REQ') {
-    // O mesmo número existe em várias comissões (REQ 37/2026 tem 20): vale o de urgência e, entre eles, o que cita a matéria.
-    const urg = cand.filter(d => /urg[êe]ncia/i.test(d.ementa || ''));
-    if (urg.length) cand = urg; else if (cand.length > 1) cand = [];
-    const citam = cand.filter(d => citada && propsCitadas(d.ementa || '').includes(citada));
-    if (citam.length) cand = citam;
-  }
-  if (!cand.length) return null;
-  const ra = await fetch(`${API_BASE}/proposicoes/${cand[0].id}/autores`);
+  const achada = ((await r.json()).dados || [])[0];
+  if (!achada) return null;
+  const ra = await fetch(`${API_BASE}/proposicoes/${achada.id}/autores`);
   if (!ra.ok) throw new Error(`HTTP ${ra.status}`);
   const bancada = await bancadaPodemos();
   if (!bancada) throw new Error('bancada do Podemos não disponível');
-  const autores = ((await ra.json()).dados || []).filter(a => a.nome)
+  return ((await ra.json()).dados || []).filter(a => a.nome)
     .map(a => ({ nome: a.nome, ordem: a.ordemAssinatura, isPodemos: /\/deputados\/\d+/.test(a.uri || '') && bancada.has(nomeChave(a.nome)) }))
     .sort((x, y) => (Number(x.ordem) || 999) - (Number(y.ordem) || 999));
-  return { rotulo: ref.rotulo, ...papeisPodemos(autores), primeiro: autores[0]?.nome || '', total: autores.length };
 }
 
-/** Busca o que a mensagem precisa e o item ainda não tem. Devolve { mudou, incertos: [rótulos não conferidos] }. */
-async function apurarAutoriasDaMensagem() {
+/** Busca o que a mensagem precisa e o item ainda não tem. Devolve { mudou, incertos: [o que não foi conferido] }. */
+async function apurarAutoriasDaMensagem({ silencioso = false } = {}) {
   const itens = app.reuniao?.itens || [];
-  const tarefas = new Map();   // rótulo → { sigla, ref, citada, itens: [] } — apensado e principal dividem o mesmo requerimento
-  const marca = (sigla, ref, campo, it) => {
-    if (!ref || assinaturaVale(it[campo], ref)) return;
-    const t = tarefas.get(ref.rotulo) || { sigla, ref, campo, citada: it.chave, itens: [] };
-    t.itens.push(it); tarefas.set(ref.rotulo, t);
-  };
-  for (const it of itens) { marca('REQ', reqUrgenciaDe(it), 'reqUrgAut', it); marca('REC', recDe(it.celulaProp), 'recAut', it); }
+  const recursos = new Map();   // rótulo → { ref, itens } — apensado e principal dividem o mesmo recurso
+  for (const it of itens) {
+    const ref = recDe(it.celulaProp);
+    if (!ref || assinaturaVale(it.recAut, ref)) continue;
+    const t = recursos.get(ref.rotulo) || { ref, itens: [] };
+    t.itens.push(it); recursos.set(ref.rotulo, t);
+  }
+  const pecs = new Map();       // "PEC 25/2022" → apensados (de itens diferentes) à espera do 1º signatário
+  for (const it of itens) for (const a of (it.apensadosPodemos || [])) {
+    if (ehPEC(a.chave) && a.primeiroPodemos === undefined) pecs.set(a.chave, [...(pecs.get(a.chave) || []), a]);
+  }
   const semPapel = itens.filter(it => it.autoriaPodemos && it.idCamara && !it.autoresPodemosPapel);
-  if (!tarefas.size && !semPapel.length) return { mudou: false, incertos: [] };
 
-  mostrarToast('Conferindo a autoria dos requerimentos e recursos…', 'info');
+  if (!silencioso && (recursos.size || pecs.size || semPapel.length)) mostrarToast('Conferindo as assinaturas na Câmara…', 'info');
   const incertos = [];
   let mudou = false;
-  await mapLimit([...tarefas.values()], 6, async t => {
+  await mapLimit([...recursos.values()], 4, async t => {
     try {
-      const a = await assinaturasDe(t.sigla, t.ref, t.citada);
-      // Documento que a Câmara não tem fica registrado como conferido e sem assinaturas — senão seria buscado a cada cópia.
-      for (const it of t.itens) it[t.campo] = a || { rotulo: t.ref.rotulo, primeiro: '', total: 0 };
+      const ass = await assinaturasPorNumero('REC', t.ref.numero, t.ref.ano);
+      // Recurso que a Câmara não tem fica registrado como conferido e sem assinaturas — senão seria buscado a cada cópia.
+      const a = ass ? { rotulo: t.ref.rotulo, ...papeisPodemos(ass), primeiro: ass[0]?.nome || '', total: ass.length } : { rotulo: t.ref.rotulo, primeiro: '', total: 0 };
+      for (const it of t.itens) it.recAut = a;
       mudou = true;
     } catch (_) { incertos.push(t.ref.rotulo); }
   });
+  await mapLimit([...pecs.entries()], 4, async ([chave, aps]) => {
+    try {
+      const m = chave.match(/^PEC\s+(\d+)\/(\d{4})$/i);
+      const ass = m ? await assinaturasPorNumero('PEC', m[1], m[2]) : null;
+      const primeiro = papeisPodemos(ass || []).autor;
+      for (const a of aps) { a.primeiroPodemos = primeiro.length > 0; a.autorPodemos = primeiro[0] || ''; }
+      mudou = true;
+    } catch (_) { incertos.push(chave); }
+  });
   await mapLimit(semPapel, 6, async it => {
-    const autores = await autoresDetalhados(it.idCamara);
-    const papel = papeisPodemos(autores);
+    const papel = papeisPodemos(await autoresDetalhados(it.idCamara));
     if (papel.autor.length || papel.coautores.length) { it.autoresPodemosPapel = papel; mudou = true; }
   });
+  // Reunião salva antes da regra das PECs: a coluna de apensação ainda nomeia a PEC apensada com todos os
+  // signatários do Podemos. Só a linha escrita pelo sistema é trocada; texto que o analista editou fica como está.
+  for (const it of itens) {
+    const todos = it.apensadosPodemos || [];
+    if (!todos.some(a => ehPEC(a.chave)) || typeof it.apensacao !== 'string') continue;
+    const antiga = linhaApensadosPodemos(todos, a => a.autores || []);
+    const nova = linhaApensadosPodemos(apensadosPodemosValidos(it), autoresDoApensado);
+    if (antiga === nova) continue;
+    const linhasAp = it.apensacao.split('\n'), k = linhasAp.indexOf(antiga);
+    if (k === -1) continue;
+    if (nova) linhasAp[k] = nova; else linhasAp.splice(k, 1);
+    it.apensacao = linhasAp.join('\n'); mudou = true;
+  }
   return { mudou, incertos };
+}
+
+/** Confere as assinaturas que faltam e, se algo mudou, redesenha a tabela e salva. A tabela TEM de ser redesenhada:
+ *  a próxima leitura das células editáveis devolveria ao item o texto antigo da coluna de apensação. */
+async function completarAssinaturas({ silencioso = false } = {}) {
+  const reuniao = app.reuniao;
+  if (!reuniao?.itens?.length) return { mudou: false, incertos: [] };
+  coletarEdicoes();
+  const r = await apurarAutoriasDaMensagem({ silencioso });
+  if (r.mudou && app.reuniao === reuniao) {
+    renderizarTabela();
+    atualizarSidebar();
+    await salvarReuniao({ auto: true }).catch(() => null);
+  }
+  return r;
 }
 
 function montarMensagemPodemos() {
@@ -2654,7 +2706,7 @@ function montarMensagemPodemos() {
   const porItem = new Map();
   for (const it of itens.filter(itemDoPodemosMensagem)) {
     const atual = porItem.get(it.numItem);
-    if (!atual || (it.autoriaPodemos && !atual.autoriaPodemos)) porItem.set(it.numItem, it);
+    if (!atual || (autoriaPodemosVale(it) && !autoriaPodemosVale(atual))) porItem.set(it.numItem, it);
   }
 
   const neg = n => `*${String(n).trim()}*`;                 // nome de deputado do Podemos: negrito do WhatsApp
@@ -2663,7 +2715,6 @@ function montarMensagemPodemos() {
   const linhasPodemos = (a, de) => [
     (a.autor || []).length ? `Autoria${de}: ${nomes(a.autor)}` : '',
     (a.coautores || []).length ? `Coautoria${de}: ${nomes(a.coautores)}` : ''].filter(Boolean);
-  const eOutros = a => a.primeiro ? `${a.primeiro}${a.total > 1 ? ' e outros' : ''}` : '';
 
   const blocos = [...porItem.values()].map(it => {
     // Negrito do WhatsApp (*texto*) na linha do item; o "* " inicial segue
@@ -2675,29 +2726,23 @@ function montarMensagemPodemos() {
     const rec = assinaturaVale(it.recAut, refRec) ? it.recAut : null;
     if (refRec) {
       if (assinouPodemos(rec)) linhas.push(...linhasPodemos(rec, ' do recurso'));
-      else { const quem = it.autoriaPdf || (rec ? eOutros(rec) : ''); if (quem) linhas.push(`Autoria do recurso: ${quem}`); }
+      else {
+        const quem = it.autoriaPdf || (rec?.primeiro ? `${rec.primeiro}${rec.total > 1 ? ' e outros' : ''}` : '');
+        if (quem) linhas.push(`Autoria do recurso: ${quem}`);
+      }
     }
-    // Requerimento de urgência citado na situação.
-    const refReq = reqUrgenciaDe(it);
-    const req = assinaturaVale(it.reqUrgAut, refReq) ? it.reqUrgAut : null;
-    let temReq = false;
-    if (req) {
-      if (assinouPodemos(req)) { linhas.push(...linhasPodemos(req, ` do ${req.rotulo}`)); temReq = true; }
-      else if (eOutros(req)) { linhas.push(`Autoria do ${req.rotulo}: ${eOutros(req)}`); temReq = true; }
-    }
-    // Projeto: com requerimento ou recurso na frente, a linha diz de qual proposição é a autoria.
-    const de = (refRec || temReq) ? ` do ${it.chave}` : '';
-    const papel = it.autoresPodemosPapel
-      || (it.autoriaPrincipalPodemos === false ? { coautores: it.autoresPodemos || [] } : { autor: it.autoresPodemos || [] });
-    if (it.autoriaPodemos && assinouPodemos(papel)) linhas.push(...linhasPodemos(papel, de));
+    // Matéria: depois do recurso, a linha diz de qual proposição é a autoria.
+    const de = refRec ? ` do ${it.chave}` : '';
+    const papel = papelPodemosDoItem(it);
+    if (autoriaPodemosVale(it) && assinouPodemos(papel)) linhas.push(...linhasPodemos(ehPEC(it.chave) ? { autor: papel.autor } : papel, de));
     else linhas.push(`Autoria${de}: ${(refRec ? '' : it.autoriaPdf) || (it.autoresApi || []).join(', ') || 'não informada'}`);
 
     // A ementa da Câmara às vezes traz linha em branco ("…\n\nNOVA EMENTA: …"), que partia o bloco no WhatsApp.
     linhas.push(`Ementa: ${String(it.ementa || it.descricaoPdf || '(sem ementa)').replace(/\s+/g, ' ').trim()}`);
     // Mensagem vai para fora da equipe: o mesmo filtro do PDF (sem a falha da API da Câmara).
     if (it.situacao) linhas.push(`Situação: ${semFalhaDeApi(it.situacao)}`);
-    for (const a of (it.apensadosPodemos || [])) {
-      linhas.push(`Apensado do Podemos: ${a.chave} (${nomes(a.autores)})`);
+    for (const a of apensadosPodemosValidos(it)) {
+      linhas.push(`Apensado do Podemos: ${a.chave} (${nomes(autoresDoApensado(a))})`);
     }
     if (it.relatorPodemos) linhas.push(`Relatoria de Plenário: ${neg(semFalhaDeApi(it.relatorDesignado || it.relatoria))}`);
     for (const p of (it.comissaoMistaPodemos || [])) linhas.push(`${p.papel} da comissão mista: ${neg(p.nome)} (Podemos)`);
@@ -2721,16 +2766,14 @@ async function copiarMensagemPodemos() {
   // Reunião antiga sem os campos do Podemos: completa antes, senão a mensagem
   // sai vazia sem estar errada — só desinformada.
   if (app.reuniao.itens.some(camposNovosFaltando)) await completarDadosFaltantes();
-  coletarEdicoes();
-  // Assinaturas dos requerimentos de urgência e dos recursos: buscadas aqui e guardadas na reunião.
-  const { mudou, incertos } = await apurarAutoriasDaMensagem();
-  if (mudou) await salvarReuniao({ auto: true }).catch(() => null);
+  // Assinaturas dos recursos e 1º signatário das PECs apensadas: buscados aqui e guardados na reunião.
+  const { incertos } = await completarAssinaturas();
   // Assinatura não conferida pode esconder um item do Podemos: a mensagem não sai como se tudo tivesse sido visto.
   const avisoIncertos = incertos.length
     ? ` ⚠ Não consegui conferir quem assinou ${incertos.join(', ')} — pode faltar item ou autoria. Copie de novo em instantes.` : '';
   const msg = montarMensagemPodemos();
   if (!msg) {
-    mostrarToast('Nenhum item com autoria, apensado, relatoria ou requerimento do Podemos nesta reunião.' + avisoIncertos, 'aviso');
+    mostrarToast('Nenhum item com autoria, apensado ou relatoria do Podemos nesta reunião.' + avisoIncertos, 'aviso');
     return;
   }
   const n = itensNaMensagemPodemos(msg);
@@ -2796,13 +2839,13 @@ function _htmlImpressaoLideres(reuniao, logoDataUrl) {
     const doPode = itemDoPodemosLideres(it);
     // Cada selo nomeia o(a) deputado(a) do Podemos que dá o atributo — o selo
     // sem nome obrigava a caçar na linha quem era.
-    const nomesAut = (it.autoresPodemos || []).join(', ');
+    const nomesAut = nomesAutoriaPodemos(it).join(', ');
     const selos =
       ((it.solicitacaoPodemos || []).length ? `<span class="selo-pauta">${esc(rotuloPautaPodemos(it.solicitacaoPodemos))}</span>` : '') +
-      (it.autoriaPodemos ? `<span class="selo-pode">★ ${it.autoriaPrincipalPodemos === false ? 'Coautoria' : 'Autoria'} Podemos${nomesAut ? ': ' + esc(nomesAut) : ''}</span>` : '') +
+      (autoriaPodemosVale(it) ? `<span class="selo-pode">★ ${rotuloAutoriaPodemosItem(it)} Podemos${nomesAut ? ': ' + esc(nomesAut) : ''}</span>` : '') +
       (it.relatorPodemos ? `<span class="selo-rel">Relatoria Podemos${(it.relatorDesignado || it.relatoria) ? ': ' + esc(it.relatorDesignado || it.relatoria) : ''}</span>` : '') +
       (it.comissaoMistaPodemos || []).map(p => `<span class="selo-rel">${esc(rotuloComissaoMista(p))}</span>`).join('') +
-      (it.apensadosPodemos || []).map(a => `<span class="selo-apens">Apensado Podemos: ${esc(a.chave)}${a.autores?.length ? ' (' + esc(a.autores.join(', ')) + ')' : ''}</span>`).join('');
+      apensadosPodemosValidos(it).map(a => `<span class="selo-apens">Apensado Podemos: ${esc(a.chave)}${autoresDoApensado(a).length ? ' (' + esc(autoresDoApensado(a).join(', ')) + ')' : ''}</span>`).join('');
     return `<tr${doPode ? ' class="pode"' : ''}>
       <td class="c-num">${esc(it.numItem)}</td>
       <td class="c-prop"><b>${esc(it.chave)}</b>${marcas}${apenso}${selos}${aviso}</td>
@@ -2900,6 +2943,7 @@ async function gerarPDF() {
   // Depois de abrir a janela (o pop-up exige o gesto do clique): reunião
   // antiga completa os campos do Podemos antes de imprimir, senão sai sem tarja.
   if (app.reuniao.itens.some(camposNovosFaltando)) await completarDadosFaltantes();
+  await completarAssinaturas({ silencioso: true }).catch(() => null);   // PEC apensada: só com o 1º signatário do Podemos
   const logoDataUrl = await carregarLogoDataUrl();
   if (win.closed) return;
   win.document.open();
@@ -3102,8 +3146,9 @@ function restaurarReuniao(id, reunioes) {
   renderizarTabela();
   mostrarTela('tela-lista');
   document.getElementById('lid-action-bar').style.display = 'flex';
-  // Reunião salva antes de um campo existir não tem o dado — cura sozinha.
-  completarDadosFaltantes();
+  // Reunião salva antes de um campo existir não tem o dado — cura sozinha. Depois dela, as assinaturas
+  // (recurso e 1º signatário das PECs apensadas), para os selos já abrirem pela regra das PECs.
+  (async () => { await completarDadosFaltantes(); await completarAssinaturas({ silencioso: true }); })().catch(() => {});
 }
 
 // ---------- CURA DE REUNIÕES ANTIGAS ----------
