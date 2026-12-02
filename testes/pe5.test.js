@@ -469,6 +469,16 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
     ok(procs.length === 4 && procs.filter(x => /4\.?874/.test(x)).length === 1 && procs.filter(x => /1\.?083\.?955/.test(x)).length === 1 && procs.at(-1) === 'ADI 5.501', 'a decisão que volta escrita sem o ponto de milhar ("ADI 4874", "RE 1083955 AgR") é reconhecida como a que já estava; só a nova entra');
   }
 
+  // NTA reaberta do banco: o Firebase não guarda lista vazia, e a bancada chega só com as listas que têm nome.
+  // A NTA do PL 4675/2025 (14 sim, 2 não, nenhuma abstenção) não abria depois de recarregar a pauta.
+  {
+    const G = { status: { situacao: 'Pronta para Pauta', data: '02/12/2026' }, fase: { descricao: 'Em Plenário.' }, urgencia: {},
+      votacoes: [{ nominal: true, data: '18/03/2026', descricao: 'Aprovado o Requerimento.', sim: 276, nao: 186, bancada: { sim: ['A', 'B'], nao: ['C'], total: 3 } }] };
+    let quadro = '';
+    try { quadro = H.pe5QuadroPolitico(G, H.pe5Esc); } catch (e) { quadro = 'ERRO ' + e.message; }
+    ok(/2 sim, 1 não/.test(quadro) && !/ERRO|outros/.test(quadro), 'quadro político: bancada sem as listas vazias (como volta do Firebase) não derruba a NTA');
+  }
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

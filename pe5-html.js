@@ -86,7 +86,8 @@ function pe5QuadroPolitico(G, esc) {
   if (G.pauta?.titulo) L.push(`<p><b>Pauta.</b> Consta da pauta de Plenário de ${esc(G.pauta.data || '')}.</p>`);
   const nominais = (G.votacoes || []).filter(v => v.nominal);
   for (const v of nominais) {
-    const b = v.bancada || {}, nomes = k => (b[k] || []).join(', ');
+    // O Firebase não guarda lista vazia: a NTA reaberta do banco chega sem "abstencao", "obstrucao" e "outros".
+    const b = { sim: [], nao: [], abstencao: [], obstrucao: [], outros: [], ...(v.bancada || {}) }, nomes = k => (b[k] || []).join(', ');
     const votoPode = b.total ? `<b>Podemos:</b> ${b.sim.length} sim, ${b.nao.length} não${b.abstencao.length + b.obstrucao.length + b.outros.length ? `, ${b.abstencao.length + b.obstrucao.length + b.outros.length} outros` : ''}.${b.nao.length && b.sim.length ? ` Votaram ${b.nao.length <= b.sim.length ? `não: ${esc(nomes('nao'))}` : `sim: ${esc(nomes('sim'))}`}.` : ''}` : '<b>Podemos:</b> sem voto registrado.';
     L.push(`<p><b>Votação nominal de ${esc(v.data)}.</b> ${esc(v.descricao.replace(/\s*Sim:.*$/, ''))} Placar: <b>${v.sim} a ${v.nao}</b>. ${votoPode}</p>`);
   }
