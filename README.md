@@ -574,7 +574,7 @@ A divisão de trabalho é deliberada e vale para os três: **o que é fato vem d
 **Produtos**
 - **PDF** no padrão do módulo de Plenário (cabeçalho institucional, logo, filete verde), em A4 paisagem, com as linhas do Podemos **tarjadas de amarelo** e selo nomeando quem dá o atributo
 - **Planilha (.xlsx)** com as mesmas colunas mais colunas de conferência (alertas, ementa, célula original do PDF, cenário, links)
-- **Mensagem de WhatsApp** "Projetos do Podemos" — um bloco por item de autoria, apensado ou relatoria do partido
+- **Mensagem de WhatsApp** "Projetos do Podemos" — um bloco por item de autoria, apensado ou relatoria do partido. Desde 02/12/2026 a mensagem traz também **quem assinou o requerimento de urgência** citado na situação e o **recurso** do item (`Autoria do REQ 1366/2026: …`, `Autoria do recurso: …`), seguidos da autoria do projeto (`Autoria do PL 4262/2023: …`). Onde há deputado do Podemos, saem só os nomes da bancada, separados em **Autoria** (1º signatário) e **Coautoria**, em negrito — o padrão do botão do Plenário; onde não há, sai a autoria completa (no requerimento, o 1º signatário "e outros"). Requerimento de urgência ou recurso assinado pela bancada **põe o item na mensagem**, mesmo que a matéria não seja do partido (a tarja e os selos do PDF não mudam). As assinaturas são buscadas na Câmara ao copiar (cerca de 20 s na primeira vez) e ficam guardadas na reunião; consulta que falha vira aviso, nunca "ninguém assinou". A ementa sai numa linha só
 - Tabela **editável** na tela (todos os campos), reuniões **compartilhadas via Firebase**, e reunião salva antes de um campo existir **se atualiza sozinha** ao ser reaberta
 
 **Anti-alucinação**

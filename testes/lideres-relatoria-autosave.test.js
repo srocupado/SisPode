@@ -81,7 +81,7 @@ const L = new Function(...Object.keys(sandbox),
   ok(L.rotuloComissaoMista(mpv.comissaoMistaPodemos[0]) === 'Presidência da comissão mista: Nely Aquino (Podemos)', 'texto do selo');
   const mpv2 = { extrasPdf: { relator: 'Presidente: Sen. Renan Calheiros Relator: Dep. Paulo Pimenta' } };
   ok(JSON.stringify(await L.comissaoMistaPodemos(mpv2)) === '[]', 'relator do PT: sem selo');
-  ok(/comissaoMistaPodemos \|\| \[\]\)\.map\(p => `<span class="lid-badge-rel"/.test(fonte) && /for \(const p of \(it\.comissaoMistaPodemos \|\| \[\]\)\) linhas\.push\(rotuloComissaoMista\(p\)\)/.test(fonte), 'selo na tabela e linha na mensagem do Podemos');
+  ok(/comissaoMistaPodemos \|\| \[\]\)\.map\(p => `<span class="lid-badge-rel"/.test(fonte) && /for \(const p of \(it\.comissaoMistaPodemos \|\| \[\]\)\) linhas\.push\(`\$\{p\.papel\} da comissão mista: \$\{neg\(p\.nome\)\} \(Podemos\)`\)/.test(fonte), 'selo na tabela e linha na mensagem do Podemos');
 
   console.log('\n== Solicitações de Pauta: pedido do Podemos vira selo azul ==');
   ok(JSON.stringify(L.solicitacoesDaLista('PL 68/2025: Bancada Feminina; PT')) === '[{"prop":"PL 68/2025","quem":"Bancada Feminina"},{"prop":"","quem":"PT"}]', 'coluna lida: entradas e a proposição a que a entrada se prende');

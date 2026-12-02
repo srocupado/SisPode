@@ -47,7 +47,7 @@ let falhas=0; const ok=(c,m)=>{ if(!c){falhas++;console.log('  ✗ '+m);}else co
   ok(antigo.objetivo==='texto da IA preservado','texto da IA não foi tocado pela cura');
   const msg=L.montarMensagemPodemos();
   ok(!!msg && /Item 12 - PL 101\/2026 \(Principal: PL 23\/2026\)/.test(msg),'DEPOIS da cura: mensagem traz o item 12');
-  ok(/Autoria: Marangoni/.test(msg),'autoria na mensagem');
+  ok(/Autoria: \*Marangoni\*/.test(msg),'autoria na mensagem, com o nome do deputado do Podemos em negrito');
   // 02/12/2026: o aviso dizia "0 item(ns) do Podemos copiados" com a mensagem cheia — a contagem não via o negrito.
   ok(L.itensNaMensagemPodemos(msg)===1,`a contagem do aviso enxerga o item em negrito (${L.itensNaMensagemPodemos(msg)})`);
   ok(L.itensNaMensagemPodemos('* Item 3 - PL 1/2026\nAutoria: X\n\n* *Item 4 - PL 2/2026*')===2,'conta os dois formatos, com e sem negrito');
