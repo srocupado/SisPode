@@ -2594,6 +2594,10 @@ function montarMensagemPodemos() {
   return `PROJETOS DO PODEMOS PARA REUNIÃO DE LÍDERES\n\n${blocos.join('\n\n')}`;
 }
 
+/** Quantos itens a mensagem traz. A linha do item sai em negrito ("* *Item 30 - …*") desde que o formato ganhou
+ *  o asterisco do WhatsApp; a contagem ainda procurava "* Item " e o aviso dizia "0 item(ns)" com a mensagem cheia. */
+const itensNaMensagemPodemos = msg => (String(msg || '').match(/^\* \*?Item /gm) || []).length;
+
 async function copiarMensagemPodemos() {
   if (!app.reuniao?.itens?.length) { mostrarToast('Nenhuma reunião carregada.', 'erro'); return; }
   // Reunião antiga sem os campos do Podemos: completa antes, senão a mensagem
@@ -2605,7 +2609,7 @@ async function copiarMensagemPodemos() {
     mostrarToast('Nenhum item com autoria, apensado ou relatoria do Podemos nesta reunião.', 'aviso');
     return;
   }
-  const n = (msg.match(/^\* Item /gm) || []).length;
+  const n = itensNaMensagemPodemos(msg);
   try {
     await navigator.clipboard.writeText(msg);
   } catch (_) {
