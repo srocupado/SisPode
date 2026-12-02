@@ -146,7 +146,7 @@ const carregar = async (sigla, numero, ano) => { const it = { sigla, numero, ano
     { numItem: '6', chave: 'PL 2/2026', relatorPodemos: true, relatorDesignado: 'Dep. Fulano (PODE-SP)', ementa: 'e', situacao: 'Urgência aprovada (REQ. 1/2026)' },
   ] };
   const msg = L.montarMensagemPodemos();
-  ok(!/API|fora do ar|refaça/i.test(msg) && /Situação: Não apurada\./.test(msg) && /Situação: Urgência aprovada \(REQ\. 1\/2026\)/.test(msg) && /Relatoria de Plenário: Dep\. Fulano \(PODE-SP\)/.test(msg), 'mensagem do WhatsApp: mesmo filtro do PDF');
+  ok(!/API|fora do ar|refaça/i.test(msg) && /Situação: Não apurada\./.test(msg) && /Situação: Urgência aprovada \(REQ\. 1\/2026\)/.test(msg) && /Relatoria de Plenário: \*Dep\. Fulano \(PODE-SP\)\*/.test(msg), 'mensagem do WhatsApp: mesmo filtro do PDF');
 
   console.log('\n== excluir a reunião ==');
   ok(/id="btn-excluir-reuniao"[^>]*>[\s\S]*?Excluir reunião/.test(html), 'botão "Excluir reunião" na barra da reunião aberta');

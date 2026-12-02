@@ -20,7 +20,7 @@ const sb={document:{addEventListener(){},getElementById:()=>elStub(),querySelect
  pdfjsLib:{GlobalWorkerOptions:{},getDocument:pdfjs.getDocument},window:{},fetch:globalThis.fetch,
  btoa:s=>Buffer.from(s,'binary').toString('base64'),console,setTimeout,clearTimeout,DOMException:globalThis.DOMException,XLSX:undefined,
  navigator:{clipboard:{writeText:async t=>{sb._copiado=t;}}}};
-const ex=['app','camposNovosFaltando','completarDadosFaltantes','montarMensagemPodemos','itemDoPodemosLideres'];
+const ex=['app','camposNovosFaltando','completarDadosFaltantes','montarMensagemPodemos','itemDoPodemosLideres','itensNaMensagemPodemos'];
 const L=new Function(...Object.keys(sb),`${fonte}\n; return { ${ex.join(', ')} };`)(...Object.values(sb));
 let falhas=0; const ok=(c,m)=>{ if(!c){falhas++;console.log('  ✗ '+m);}else console.log('  ✓ '+m); };
 (async()=>{
@@ -47,7 +47,10 @@ let falhas=0; const ok=(c,m)=>{ if(!c){falhas++;console.log('  ✗ '+m);}else co
   ok(antigo.objetivo==='texto da IA preservado','texto da IA não foi tocado pela cura');
   const msg=L.montarMensagemPodemos();
   ok(!!msg && /Item 12 - PL 101\/2026 \(Principal: PL 23\/2026\)/.test(msg),'DEPOIS da cura: mensagem traz o item 12');
-  ok(/Autoria: Marangoni/.test(msg),'autoria na mensagem');
+  ok(/Autoria: \*Marangoni\*/.test(msg),'autoria na mensagem, com o nome do deputado do Podemos em negrito');
+  // 02/12/2026: o aviso dizia "0 item(ns) do Podemos copiados" com a mensagem cheia — a contagem não via o negrito.
+  ok(L.itensNaMensagemPodemos(msg)===1,`a contagem do aviso enxerga o item em negrito (${L.itensNaMensagemPodemos(msg)})`);
+  ok(L.itensNaMensagemPodemos('* Item 3 - PL 1/2026\nAutoria: X\n\n* *Item 4 - PL 2/2026*')===2,'conta os dois formatos, com e sem negrito');
   console.log('\n'+ (msg||'').split('\n').slice(0,6).join('\n'));
   console.log(falhas?`\n${falhas} FALHA(S)`:'\nCura: tudo passou.');
   process.exit(falhas?1:0);
