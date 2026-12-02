@@ -27,7 +27,7 @@ const sandbox = {
 };
 const exportar = ['refDemanda', 'blocoDemandaEmail', 'montarEmailDemandas',
                   'fatosDaDemanda', 'autoriaDemanda', 'situacaoDe', 'grupoDemanda',
-                  'autoriaSemPartido', 'liderDoPodemos', 'mailtoDoEmail', 'mailtoSemCorpo', 'historicoEmListas',
+                  'autoriaSemPartido', 'liderDoPodemos', 'mailtoDoEmail', 'historicoEmListas',
                   'separarDemandasRelatorio', '_htmlRelatorioDemandas',
                   'tramiteDemanda', 'linhasTramite', 'situacaoDemanda', 'camposTramiteHTML',
                   'apensadosDe', 'urgenciaDe', 'linhasConjunto', 'dataApensacao', 'refsDespacho'];
@@ -328,9 +328,7 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
 
   console.log('\n== mailtoDoEmail: abrir no Outlook ==');
   const curto = L.mailtoDoEmail('Senhor Presidente,\n\nLinha dois.');
-  ok(curto.cabe && curto.url.startsWith('mailto:secod.sgm@camara.leg.br?subject='), 'corpo curto cabe na URL do mailto, já com o destinatário');
-  ok(L.mailtoSemCorpo() === 'mailto:secod.sgm@camara.leg.br?subject=' + encodeURIComponent('Proposições prioritárias — bancada do PODEMOS'),
-     'corpo longo: o Outlook abre com destinatário e assunto, sem corpo');
+  ok(curto.cabe && curto.url.startsWith('mailto:?subject='), 'corpo curto cabe na URL do mailto');
   ok(curto.url.includes('%0D%0A'), 'quebras de linha como %0D%0A (RFC 6068)');
   ok(!L.mailtoDoEmail('x'.repeat(4000)).cabe, 'corpo longo é detectado — vai pela área de transferência');
   ok(L.mailtoDoEmail(email).cabe === (L.mailtoDoEmail(email).url.length <= 1900),
