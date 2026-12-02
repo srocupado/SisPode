@@ -63,8 +63,16 @@ async function faltamVotar(sigla = 'PODE') {
  */
 async function retratoDaVotacao(id, sigla = 'PODE', tituloReserva = '') {
   const d = await getJson(VOT_URL(id));
-  const pv = d && Array.isArray(d.parlamentaresVotos) ? d.parlamentaresVotos : null;
-  if (!pv || !pv.length) return null;
+  const lista = d && Array.isArray(d.parlamentaresVotos) ? d.parlamentaresVotos : null;
+  if (!lista || !lista.length) return null;
+  // O painel repete o deputado que está em federação E em bloco (os 19 da Fdr PSDB-CIDADANIA, em 02/12/2026,
+  // votação 14038): vinham 532 linhas para 513 deputados, e a contagem da Casa saía "325 de 532".
+  const vistos = new Set();
+  const pv = lista.filter(x => {
+    const k = x && x.ideParlamentar != null ? `id:${x.ideParlamentar}` : `n:${String(x && x.nomeParlamentar || '').trim()}|${String(x && x.uf || '').trim()}`;
+    if (vistos.has(k)) return false;
+    vistos.add(k); return true;
+  });
   const v = { id, titulo: tituloReserva };
 
   const re = reDoPartido(sigla);

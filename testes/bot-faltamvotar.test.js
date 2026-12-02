@@ -212,7 +212,16 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     ok(semVotos.aberta === false && semVotos.idVotacao === 14017, 'painel aberto ainda sem os votos: "não aberta", mas com o id da votação (o acompanhamento não toma por encerramento)');
     global.fetch = async u => (/ws-plenario\/votacao\/14017$/.test(u) ? resp(PAINEL) : { ok: false, status: 404, text: async () => '' });
     const porId = await F.retratoDaVotacao(14017, 'PODE');
-    ok(porId && porId.total === 27 && porId.votaram === 15 && porId.naoVotaram.length === 12 && porId.casaTotal === PAINEL.parlamentaresVotos.length && porId.idVotacao === 14017, 'o retrato de uma votação pelo id não depende de a sessão ainda mostrá-la (serve ao fechamento)');
+    ok(porId && porId.total === 27 && porId.votaram === 15 && porId.naoVotaram.length === 12 && porId.casaTotal === new Set(PAINEL.parlamentaresVotos.map(x => x.ideParlamentar)).size && porId.idVotacao === 14017, 'o retrato de uma votação pelo id não depende de a sessão ainda mostrá-la (serve ao fechamento)');
+
+    // o painel repete quem está em federação e em bloco (532 linhas para 513 deputados em 02/12/2026): conta uma vez
+    const linha = (id, nome, partido, bloco, votou) => ({ ideParlamentar: id, nomeParlamentar: nome, siglaPartido: partido, nomeBloco: bloco, uf: 'SP', dataRegistroVoto: votou ? '02/12/2026 19:31:20.000' : null });
+    global.fetch = async u => (/ws-plenario\/votacao\/14038$/.test(u) ? resp({ nomeProposicao: 'REQ Nº 4599/2026', parlamentaresVotos: [
+      linha(1, 'Fulano', 'Podemos', 'Bl UniPpPsd...', true), linha(2, 'Beltrano', 'Podemos', 'Bl UniPpPsd...', false),
+      linha(3, 'Tucano', 'PSDB', 'Fdr PSDB-CIDADANIA', true), linha(3, 'Tucano', 'PSDB', 'Bl UniPpPsd...', true),
+      linha(4, 'Cidadão', 'Cidadania', 'Bl UniPpPsd...', false), linha(4, 'Cidadão', 'Cidadania', 'Fdr PSDB-CIDADANIA', false)] }) : { ok: false, status: 404, text: async () => '' });
+    const rep = await F.retratoDaVotacao(14038, 'PODE');
+    ok(rep && rep.casaTotal === 4 && rep.casaRegistrou === 2 && rep.total === 2 && rep.votaram === 1, 'deputado repetido no painel (federação e bloco) conta uma vez na Casa: 2 de 4, não 3 de 6');
 
     // a ligação com o monitor e com o comando
     const mon = fs.readFileSync(path.join(RAIZ, 'bot', 'src', 'monitor.js'), 'utf8'), idx = fs.readFileSync(path.join(RAIZ, 'bot', 'index.js'), 'utf8');
