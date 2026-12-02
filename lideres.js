@@ -4262,14 +4262,21 @@ async function copiarEmailDemandas() {
 // ENVIAR sozinho exigiria Microsoft Graph com autorização da TI. O limite do
 // mailto é o tamanho da URL (o Windows trunca na casa dos 2 mil caracteres, e
 // ementa de lei estoura isso fácil); acima do limite, o corpo vai pela área
-// de transferência e o Outlook abre só com o assunto — nunca truncado.
+// de transferência e o Outlook abre só com destinatário e assunto — nunca truncado.
 const ASSUNTO_EMAIL = 'Proposições prioritárias — bancada do PODEMOS';
+// Destinatário fixo (02/12/2026): a Secretaria-Geral da Mesa. O REMETENTE não entra aqui: mailto não tem campo
+// "De" — quem decide de qual caixa o e-mail sai é o Outlook (a conta ou caixa compartilhada escolhida em "De").
+const EMAIL_PARA = 'secod.sgm@camara.leg.br';
 const LIMITE_MAILTO = 1900;
+
+/** O mailto só com destinatário e assunto — o que sobra quando o corpo não cabe na URL. */
+function mailtoSemCorpo() {
+  return `mailto:${EMAIL_PARA}?subject=${encodeURIComponent(ASSUNTO_EMAIL)}`;
+}
 
 function mailtoDoEmail(texto) {
   // Quebras como %0D%0A (RFC 6068) — só %0A alguns clientes ignoram.
-  const url = `mailto:?subject=${encodeURIComponent(ASSUNTO_EMAIL)}` +
-              `&body=${encodeURIComponent(String(texto).replace(/\r?\n/g, '\r\n'))}`;
+  const url = mailtoSemCorpo() + `&body=${encodeURIComponent(String(texto).replace(/\r?\n/g, '\r\n'))}`;
   return { url, cabe: url.length <= LIMITE_MAILTO };
 }
 
@@ -4283,7 +4290,7 @@ async function abrirEmailNoOutlook() {
     location.href = m.url;
   } else {
     await navigator.clipboard.writeText(texto);
-    location.href = `mailto:?subject=${encodeURIComponent(ASSUNTO_EMAIL)}`;
+    location.href = mailtoSemCorpo();
     avisos.push('o corpo excede o limite do mailto — copiei o texto: cole no e-mail (Ctrl+V)');
   }
   btn.disabled = false;
