@@ -6839,9 +6839,27 @@ ${CSS_IMPRESSAO_PLENARIO}  </style></head><body>
 // Item entra na lista quando: é de autoria do Podemos, OU tem apensado(s) do
 // Podemos, OU é de relatoria de deputado(a) do Podemos em Plenário.
 function itemDoPodemos(it) {
-  const enr = it.enriquecimento || {};
-  return !!enr.autoriaPodemos || (enr.apensadosPodemos || []).length > 0 || relatoriaPodemos(it);
+  return autoriaPodemosNaMensagem(it) || apensadosPodemosNaMensagem(it).length > 0 || relatoriaPodemos(it);
 }
+
+// PEC na mensagem (03/12/2026; a mesma regra do módulo de Líderes): PEC tem ao menos 171 assinaturas, e quase
+// toda PEC traz alguém do Podemos entre elas. Só entra como "do Podemos" — de autoria ou como apensada — a PEC
+// cujo PRIMEIRO signatário é do partido, e a mensagem cita só ele. Sem a ordem de assinatura (dados antigos, ou
+// autoria lida do portal), não dá para saber quem assinou primeiro: fica como era.
+const ehSiglaPEC = s => String(s || '').toUpperCase() === 'PEC';
+function pecDeOutroPrimeiroSignatario(sigla, autores = []) {
+  if (!ehSiglaPEC(sigla) || !autores.some(a => Number.isFinite(Number(a.ordem)))) return false;
+  return !autores.some(a => a.isPodemos && Number(a.ordem) === 1);
+}
+function autoriaPodemosNaMensagem(it) {
+  const enr = it.enriquecimento || {};
+  return !!enr.autoriaPodemos && !pecDeOutroPrimeiroSignatario(it.sigla, enr.autores || []);
+}
+function apensadosPodemosNaMensagem(it) {
+  return (it.enriquecimento?.apensadosPodemos || []).filter(ap => !pecDeOutroPrimeiroSignatario(ap.siglaTipo, ap.autores || []));
+}
+/** PEC: só a linha do primeiro signatário ("Autoria: …"), sem a de coautoria. */
+const linhasAutoriaPEC = (sigla, linhas) => (ehSiglaPEC(sigla) ? linhas.filter(l => l.startsWith('Autoria:')) : linhas);
 
 // Data curta da pauta p/ o cabeçalho ("30/6/2026"): extrai dd/mm/aaaa do
 // período/nome e remove os zeros à esquerda.
@@ -6879,7 +6897,7 @@ function linhasAutoriaPodemos(autores) {
 // Devolve as linhas da mensagem.
 function autoriaMsg(it) {
   const enr = it.enriquecimento || {};
-  const pode = enr.autoriaPodemos ? linhasAutoriaPodemos(enr.autores || []) : [];
+  const pode = autoriaPodemosNaMensagem(it) ? linhasAutoriaPEC(it.sigla, linhasAutoriaPodemos(enr.autores || [])) : [];
   if (pode.length) return pode;
   if ((it.autorTexto || '').trim()) return [`Autoria: ${it.autorTexto.replace(/\s+/g, ' ').trim()}`];
   const todos = (enr.autores || []).map(a => a.siglaPartido ? `${a.nome} - ${a.siglaPartido}` : a.nome).filter(Boolean);
@@ -6888,7 +6906,7 @@ function autoriaMsg(it) {
 
 // Autoria de um apensado: os nomes do Podemos (autor ou coautor) quando houver, senão todos.
 function autoriaApensadoMsg(ap) {
-  const pode = linhasAutoriaPodemos(ap.autores || []);
+  const pode = linhasAutoriaPEC(ap.siglaTipo, linhasAutoriaPodemos(ap.autores || []));
   if (pode.length) return pode;
   const todos = (ap.autores || []).map(a => a.nome).filter(Boolean).join(', ');
   return todos ? [`Autoria: ${todos}`] : [];
@@ -6916,7 +6934,7 @@ function montarMensagemPropPartido() {
     linhas.push(`${b(`▪️ Item ${it.ordem ?? '–'}. ${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`)}${apSuf}`);
     for (const l of autoriaMsg(it)) linhas.push(b(l));
     if (relatoriaPodemos(it) && it.relator?.nome) linhas.push(b(`Relatoria: ${it.relator.nome.replace(/\s+/g, ' ').trim()}`));
-    const aps = it.enriquecimento?.apensadosPodemos || [];
+    const aps = apensadosPodemosNaMensagem(it);
     if (aps.length) {
       linhas.push(aps.length > 1 ? 'Apensados:' : 'Apensado:');
       for (const ap of aps) {

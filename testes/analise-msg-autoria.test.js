@@ -7,6 +7,10 @@ const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'analise.js'), 'utf8');
 const trecho = re => { const m = src.match(re); if (!m) throw new Error('trecho não encontrado: ' + re); return m[0]; };
 const F = new Function(`
+  ${trecho(/const ehSiglaPEC = [^\n]+/)}
+  ${trecho(/const linhasAutoriaPEC = [^\n]+/)}
+  ${trecho(/function pecDeOutroPrimeiroSignatario\([\s\S]*?\n}/)}
+  ${trecho(/function autoriaPodemosNaMensagem\([\s\S]*?\n}/)}
   ${trecho(/function autoresPodemosPorPapel\([\s\S]*?\n}/)}
   ${trecho(/function linhasAutoriaPodemos\([\s\S]*?\n}/)}
   ${trecho(/function autoriaMsg\([\s\S]*?\n}/)}
