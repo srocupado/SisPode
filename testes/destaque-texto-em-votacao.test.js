@@ -35,8 +35,13 @@ const PDFS = {
   3300001: 'PARECER DE PLENÁRIO PELA COMISSÃO DE CONSTITUIÇÃO E JUSTIÇA E DE CIDADANIA AO PROJETO DE LEI Nº 1, DE 2026. I - RELATÓRIO. '.repeat(3)
     + 'II - VOTO DO RELATOR. Ante o exposto, somos pela constitucionalidade, juridicidade e boa técnica legislativa e, no mérito, pela aprovação na forma do Substitutivo adotado pela Comissão de Saúde.', // PRLP que adota SBT de comissão
   3200000: 'SUBSTITUTIVO ADOTADO PELA COMISSÃO DE SAÚDE AO PROJETO DE LEI Nº 1, DE 2026 Art. 6º-F…',
+  // PL 4675/2025 (03/12/2026)
+  3208473: 'PARECER PRELIMINAR DE PLENÁRIO Nº 3. SUBSTITUTIVO AO PROJETO DE LEI Nº 4.675, DE 2025 Art. 1º … “Art. 47-E. … II - … b) interoperabilidade efetiva, gratuita ou onerosa …',
+  3209652: 'PARECER PRELIMINAR DE PLENÁRIO Nº 4. SUBSTITUTIVO AO PROJETO DE LEI Nº 4.675, DE 2025 Art. 1º … “Art. 47-E. … II - … b) interoperabilidade efetiva, gratuita ou onerosa …',
+  3208810: 'EMENDA DE PLENÁRIO Nº 4. Dê-se ao art. 47-E da Lei nº 12.529, de 2011, na forma proposta pelo Substitutivo, a seguinte redação…',
+  3209999: 'SUBEMENDA SUBSTITUTIVA GLOBAL DE PLENÁRIO AO PROJETO DE LEI Nº 9, DE 2026 Art. 1º …',
 };
-let pagina = '';
+let pagina = '', paginaEmendas = '';
 const pedidos = [];
 const pdfResp = (url, cod) => ({ ok: true, status: 200, url, headers: { get: h => (/content-type/i.test(h) ? 'application/pdf' : null) },
   arrayBuffer: async () => new TextEncoder().encode(`COD:${cod}`).buffer, clone() { return this; }, text: async () => '' });
@@ -59,6 +64,7 @@ const ctx = {
   fetch: async url => {
     const u = String(url); pedidos.push(u);
     if (/prop_pareceres_substitutivos_votos/.test(u)) return htmlResp(u, pagina);
+    if (/prop_emendas\?/.test(u) && paginaEmendas) return htmlResp(u, paginaEmendas);
     if (/prop_destaques\?idProposicao=2655570/.test(u)) return htmlResp(u, '<table><tr><td>Destaque</td><td>Data</td></tr>'
       + '<tr><td><a href="fichadetramitacao?idProposicao=2656731">DTQ 1 => PLP 299/2026</a></td><td>23/11/2026</td><td><a href="prop_mostrarintegra?codteor=3200770&amp;filename=DTQ+1">Inteiro teor</a></td></tr>'
       + '<tr><td><a href="fichadetramitacao?idProposicao=2656749">DTQ 2 => PLP 299/2026</a></td><td>23/11/2026</td><td><a href="prop_mostrarintegra?codteor=3200831&amp;filename=DTQ+2">Inteiro teor</a></td></tr></table>');
@@ -118,6 +124,29 @@ const lidoComo = (info, cod) => info && (String(info.pdfBuffer ? new TextDecoder
   pagina = `<table>${linha(3200000, 'SBT-A+1+CSAUDE')}${linha(3300001, 'PRLP+1')}</table>`;
   const i5 = await ler(DTQ2, { ...PLP299, autor: 'Dep. Fulano' });
   ok(lidoComo(i5, 3200000) && i5.tipo === 'substitutivo', 'PRLP que aprova "na forma do Substitutivo adotado pela Comissão": o SBT-A da comissão');
+
+  // PL 4675/2025, DTQ 2 (03/12/2026): a descrição cita "o Substitutivo" sem dizer "do relator". O módulo ia à lista de
+  // emendas atrás de uma subemenda substitutiva e ficava com a primeira linha em que aparecia "substitut" — a EMP 4,
+  // cuja EMENTA cita o substitutivo. A análise saía com "não encontrado no texto do substitutivo".
+  console.log('\n== emenda de Plenário que cita o substitutivo não é o substitutivo ==');
+  const PL4675 = { chave: 'PL-4675-2025', sigla: 'PL', numero: 4675, ano: 2025, idCamara: 2562481, autor: 'Poder Executivo', ementa: 'Altera a Lei nº 12.529…' };
+  const DTQ_ONEROSA = { numero: 'DTQ 2', autoria: 'Fdr PSOL-REDE', tipo: '161, I', urlLink: '',
+    descricao: 'Destaque para Votação em Separado da expressão “ou onerosa”, constante da alínea “b” do inciso II do art. 47-E da Lei nº 12.529, de 30 de novembro de 2011, inserido pelo art. 1º do Substitutivo, apresentado ao PL 4675/2025' };
+  const emp = (n, cod, tipo, ementa) => `<tr><td><a href="fichadetramitacao?idProposicao=1">${n} => PL 4675/2025</a></td><td>${tipo}</td><td>02/12/2026</td><td>Fulano</td><td>${ementa} <a href="prop_mostrarintegra?codteor=${cod}&amp;filename=${n.replace(' ', '+')}+%3D%3E+PL+4675/2025">Inteiro teor</a></td></tr>`;
+  const cab = '<tr><th>Emenda</th><th>Tipo de Emenda</th><th>Data de Apresentação</th><th>Autor</th><th>Ementa</th></tr>';
+  paginaEmendas = `<table>${cab}${emp('EMP 1', 3208774, 'Emenda de Plenário a Projeto com Urgência', 'Altera a Lei nº 12.529, de 30 de novembro de 2011.')}`
+    + `${emp('EMP 4', 3208810, 'Emenda de Plenário a Projeto com Urgência', 'Altera a redação do art. 47-E da Lei nº 12.529, de 2011, na forma proposta pelo Substitutivo ao Projeto de Lei nº 4.675, de 2025.')}</table>`;
+  pagina = `<table>${linha(3159491, 'PRLP+1')}${linha(3208473, 'PRLP+3')}${linha(3209652, 'PRLP+4')}</table>`;
+  const i6 = await ler(DTQ_ONEROSA, PL4675);
+  ok(!lidoComo(i6, 3208810) && !pedidos.some(u => /codteor=3208810/.test(u)), 'a EMP 4 (emenda cuja ementa cita "o Substitutivo") não é lida como se fosse o substitutivo');
+  ok(lidoComo(i6, 3209652) && i6.tipo === 'substitutivo', 'o documento lido é o parecer de Plenário mais recente (PRLP 4), que traz o substitutivo');
+  ok(/Artigo 1[°º] do substitutivo — que altera o Artigo 47-E, Inciso II da Lei nº 12\.529\/2011/.test(i6.referenciaLeg), `a referência continua a do dispositivo destacado: ${i6.referenciaLeg}`);
+  // a subemenda substitutiva de verdade, registrada na lista de emendas, continua sendo achada pelo que a linha É
+  paginaEmendas = `<table>${cab}${emp('EMP 4', 3208810, 'Emenda de Plenário a Projeto com Urgência', 'Altera o art. 47-E, na forma proposta pelo Substitutivo.')}`
+    + `<tr><td>Subemenda 1</td><td>Subemenda Substitutiva Global de Plenário</td><td>03/12/2026</td><td>Relator</td><td>Texto. <a href="prop_mostrarintegra?codteor=3209999&amp;filename=Tramitacao-PL+4675/2025">Inteiro teor</a></td></tr></table>`;
+  const i7 = await ler(DTQ_ONEROSA, PL4675);
+  ok(lidoComo(i7, 3209999), 'linha que É uma subemenda substitutiva (colunas "Emenda" e "Tipo de Emenda") continua valendo');
+  paginaEmendas = '';
 
   console.log('\n== referência ==');
   const ref = async desc => (await ler({ ...DTQ2, descricao: desc, urlLink: '' }, PLP299)).referenciaLeg;
