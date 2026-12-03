@@ -70,12 +70,12 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
   ok(/votaram na MPV nº 1300\/2026\./.test(formatarFaltantesTexto({ ...r19, prop: 'MPV Nº 1300/2026' })) && /votaram na PEC nº 66\/2023\./.test(formatarFaltantesTexto({ ...r19, prop: 'PEC Nº 66/2023' })), '"na" para MPV e PEC');
   ok(formatarFaltantesTexto({ aberta: false, motivo: 'não há votação em curso' }) === 'Sem lista de faltantes agora — não há votação em curso.', 'sem votação nominal: a mensagem de sempre');
 
-  // ACOMPANHAMENTO AUTOMÁTICO (26/11/2026): depois de 257 votos na Casa, uma mensagem no grupo com quem do Podemos
-  // falta votar, atualizada a cada 15 segundos, até a bancada toda votar ou a votação encerrar.
+  // ACOMPANHAMENTO AUTOMÁTICO (26/11/2026): desde a abertura da nominal (até 02/12/2026, só depois de 257 votos na
+  // Casa), uma mensagem no grupo com quem do Podemos falta votar, atualizada a cada 15 segundos, até a bancada toda votar ou a votação encerrar.
   console.log('\n== 5. acompanhamento automático (/faltamvotar auto on|off) ==');
   {
     const F = require(path.join(RAIZ, 'bot', 'src', 'faltamvotar.js'));
-    ok(F.ACOMP_INTERVALO_MS === 15000 && F.ACOMP_MINIMO_CASA === 257, 'a cada 15 segundos, depois de 257 votos na Casa');
+    ok(F.ACOMP_INTERVALO_MS === 15000 && F.ACOMP_MINIMO_CASA === undefined, 'a cada 15 segundos, sem esperar 257 votos na Casa');
     const ret = (casa, votaram, faltam, extra = {}) => ({ aberta: true, idVotacao: 14017, prop: 'PLP Nº 299/2026', total: 27, votaram, naoVotaram: faltam, casaRegistrou: casa, casaTotal: 513, ...extra });
     /** Ambiente: o painel devolve a fila `leituras` (a última se repete); o relógio anda 15 s por passo. */
     const amb = (leituras, { ligado = true, porId = null, salvo = null } = {}) => {
@@ -96,16 +96,15 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     };
     const TIT = 'PLP  Nº 299/2026 - DTQ 1 - FDR PSOL-REDE';
 
-    // antes dos 257: silêncio; depois: uma mensagem, que se atualiza
-    const a = amb([ret(120, 5, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(256, 10, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(257, 24, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(300, 25, ['A (SP)', 'C (PR)']), ret(300, 25, ['A (SP)', 'C (PR)']), ret(410, 27, [])]);
+    // desde a abertura: uma mensagem, que se atualiza
+    const a = amb([ret(3, 0, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(257, 24, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(300, 25, ['A (SP)', 'C (PR)']), ret(300, 25, ['A (SP)', 'C (PR)']), ret(410, 27, [])]);
     ok(await a.iniciar(14017, TIT) === true && a.t.ms === 15000 && a.A.acompanhar(14017, TIT) === false, 'a primeira nominal vista começa o acompanhamento, de 15 em 15 segundos; ver a mesma votação de novo não começa outro');
-    await a.passos(1);   // 2ª leitura: ainda abaixo de 257
-    ok(a.env.length === 0 && a.ed.length === 0, 'com menos de 257 votos na Casa, nada vai ao grupo (quem quiser a lista, pede)');
+    ok(a.env.length === 1 && a.ed.length === 0 && a.env[0] === '🗳 Votação nominal — PLP Nº 299/2026 - DTQ 1 - FDR PSOL-REDE\nNa Casa, 3 de 513 deputados já votaram.\nAté o momento, 0 de 27 deputados do Podemos votaram. Ainda não registraram voto:\n\n• A (SP)\n• B (RJ)\n• C (PR)\n\nAtualizado às 22:57:47 — esta mensagem se atualiza a cada 15 segundos.',
+      'na abertura da votação (3 votos na Casa), a mensagem já vai ao grupo: a votação (com o destaque), a contagem da Casa, a da bancada, quem falta e a hora de Brasília');
     await a.passos(1);
-    ok(a.env.length === 1 && a.env[0] === '🗳 Votação nominal — PLP Nº 299/2026 - DTQ 1 - FDR PSOL-REDE\nNa Casa, 257 de 513 deputados já votaram.\nAté o momento, 24 de 27 deputados do Podemos votaram. Ainda não registraram voto:\n\n• A (SP)\n• B (RJ)\n• C (PR)\n\nAtualizado às 22:58:17 — esta mensagem se atualiza a cada 15 segundos.',
-      'no 257º voto, a mensagem vai ao grupo: a votação (com o destaque), a contagem da Casa, a da bancada, quem falta e a hora de Brasília');
+    ok(a.env.length === 1 && a.ed.length === 1 && /Na Casa, 257 de 513/.test(a.ed[0].texto) && /24 de 27 deputados do Podemos votaram/.test(a.ed[0].texto) && /Atualizado às 22:58:02/.test(a.ed[0].texto), 'a passagem pelos 257 votos não muda nada: é só mais uma atualização da mesma mensagem');
     await a.passos(2);
-    ok(a.env.length === 1 && a.ed.length === 2 && a.ed.every(e => e.chat === 'GRUPO' && e.mid === 901) && /Na Casa, 300 de 513/.test(a.ed[0].texto) && /25 de 27 deputados do Podemos votaram\. Ainda não registraram voto:\n\n• A \(SP\)\n• C \(PR\)\n\nAtualizado às 22:58:32/.test(a.ed[0].texto) && /Atualizado às 22:58:47/.test(a.ed[1].texto),
+    ok(a.env.length === 1 && a.ed.length === 3 && a.ed.every(e => e.chat === 'GRUPO' && e.mid === 901) && /Na Casa, 300 de 513/.test(a.ed[1].texto) && /25 de 27 deputados do Podemos votaram\. Ainda não registraram voto:\n\n• A \(SP\)\n• C \(PR\)\n\nAtualizado às 22:58:17/.test(a.ed[1].texto) && /Atualizado às 22:58:32/.test(a.ed[2].texto),
       'daí em diante é a MESMA mensagem, editada a cada passo: a lista encolhe e a hora anda mesmo sem voto novo');
     await a.passos(1);
     ok(a.ed.at(-1).texto === '✅ Votação nominal — PLP Nº 299/2026 - DTQ 1 - FDR PSOL-REDE\nToda a bancada do Podemos votou (27 de 27).\nNa Casa, 410 de 513 deputados já votaram.' && a.t.parou === 1 && a.A.emCurso() === null,
@@ -127,7 +126,7 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
       'outra votação já aberta no painel: encerra de imediato; sem o retrato final, vale a última leitura, com a hora dita');
     const d = amb([ret(100, 3, ['A (SP)']), { aberta: false, motivo: 'x' }, { aberta: false, motivo: 'x' }]);
     await d.iniciar(14017, ''); await d.passos(2);
-    ok(d.env.length === 0 && d.ed.length === 0 && d.A.emCurso() === null && JSON.stringify(d.marcas) === '[["fim",14017]]', 'votação que encerra antes dos 257 votos: nada foi nem vai ao grupo');
+    ok(d.env.length === 1 && /Na Casa, 100 de 513 deputados já votaram/.test(d.env[0]) && d.ed.length === 1 && /^🗳 Votação nominal encerrada/.test(d.ed[0].texto) && d.A.emCurso() === null && JSON.stringify(d.marcas) === '[["msg",14017,901],["fim",14017]]', 'votação que encerra com menos de 257 votos: a mensagem saiu na abertura e é fechada como as outras');
 
     // tropeços
     const e = amb([ret(300, 25, ['A (SP)']), new Error('rede'), { aberta: false, motivo: 'o painel ainda não trouxe os votos individuais', idVotacao: 14017 }, { aberta: false, motivo: 'idem', idVotacao: 14017 }, ret(310, 26, ['A (SP)'])]);
@@ -165,7 +164,7 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     ok(amb([ret(300, 25, [])]).A.acompanhar(14017, '', { fim: true }) === false && amb([ret(300, 25, [])]).A.acompanhar(14017, '', true) === false, 'votação já encerrada (ou avisada pelo formato antigo) não recomeça depois do reinício');
     const h = amb([ret(300, 27, [])]);
     await h.iniciar(14017, '');
-    ok(h.env.length === 1 && /^✅ Votação nominal — PLP Nº 299\/2026\nToda a bancada do Podemos votou \(27 de 27\)\./.test(h.env[0]) && h.A.emCurso() === null, 'bancada toda já votou quando a Casa chega a 257: um aviso só, e fim');
+    ok(h.env.length === 1 && /^✅ Votação nominal — PLP Nº 299\/2026\nToda a bancada do Podemos votou \(27 de 27\)\./.test(h.env[0]) && h.A.emCurso() === null, 'bancada toda já votou na primeira leitura: um aviso só, e fim');
 
     // Varredura de 26/11/2026 (M1): painel fora do ar NÃO é votação encerrada.
     const FALHA = { aberta: false, falha: true, motivo: 'não consegui ler o painel da Câmara agora' };
@@ -185,9 +184,10 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     const m2 = amb([ret(300, 25, ['A (SP)', 'C (PR)']), ret(40, 2, ['X (SP)'], { idVotacao: 14018 })], { porId: finalA });
     await m2.iniciar(14017, 'PLP Nº 299/2026 - DTQ 1');
     ok(await m2.iniciar(14018, 'PLP Nº 299/2026 - DTQ 2') === true && m2.A.emCurso().id === 14018, 'outra nominal abre com a anterior ainda em acompanhamento: a nova passa a ser acompanhada');
-    ok(m2.ed.length === 1 && m2.ed[0].mid === 901 && m2.ed[0].texto === '🗳 Votação nominal encerrada — PLP Nº 299/2026 - DTQ 1\nNa Casa, 470 de 513 deputados votaram.\n26 de 27 deputados do Podemos votaram. Não registraram voto:\n\n• C (PR)' && JSON.stringify(m2.marcas) === '[["msg",14017,901],["fim",14017]]',
+    ok(m2.ed.length === 1 && m2.ed[0].mid === 901 && m2.ed[0].texto === '🗳 Votação nominal encerrada — PLP Nº 299/2026 - DTQ 1\nNa Casa, 470 de 513 deputados votaram.\n26 de 27 deputados do Podemos votaram. Não registraram voto:\n\n• C (PR)' && m2.marcas.some(x => x[0] === 'fim' && x[1] === 14017),
       'e a mensagem da anterior é FECHADA com o retrato final, em vez de ficar para sempre dizendo que se atualiza');
-    ok(m2.env.length === 1 && m2.A.acompanhar(14017, '') === false, 'a nova (ainda abaixo de 257 votos) não mandou nada; a anterior não recomeça');
+    ok(m2.env.length === 2 && /Na Casa, 40 de 513 deputados já votaram/.test(m2.env[1]) && m2.marcas.some(x => x[0] === 'msg' && x[1] === 14018 && x[2] === 902) && m2.A.acompanhar(14017, '') === false,
+      'a nova já manda a mensagem dela na abertura (40 votos na Casa); a anterior não recomeça');
     // faltamVotar: falha de rede × painel sem sessão
     global.fetch = async () => { throw new Error('ECONNRESET'); };
     const semRede = await faltamVotar('PODE');

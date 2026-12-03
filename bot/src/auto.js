@@ -7,6 +7,7 @@
 //   1. a pauta oficial da sessão entra no SisPode (se a equipe já a importou, fica a da equipe — nada é
 //      sobrescrito), com o responsável mantido para a matéria que volta à pauta e sorteio para as demais;
 //   2. as matérias sem nota são analisadas, na chave do ADMINISTRADOR (as que já têm nota não são refeitas);
+//      as que já tinham nota são conferidas uma vez contra a Câmara e, se saiu parecer novo, regeradas (03/12/2026);
 //   3. o grupo recebe o PDF institucional da pauta, a mensagem dos apelidos e os itens do Podemos na pauta.
 // O PDF sai no padrão de sempre e é material de urgência: as notas geradas agora ainda não foram revisadas, e os
 // analistas revisam e alteram conforme a demanda.
@@ -44,6 +45,7 @@ function textoInicio(ev, temChave) {
 function textoProgresso(ev, p) {
   const titulo = p.titulo ? ` — ${p.titulo}` : '';
   if (p.fase === 'notas') return `⚙️ Modo automático${titulo}: gerando as notas… ${p.ok ?? 0}/${p.total ?? p.numItens ?? '?'}${p.erro ? ` · ${p.erro} falha(s)` : ''}`;
+  if (p.fase === 'atualizacoes') return `⚙️ Modo automático${titulo}: ${p.regerando ? `saiu parecer novo do ${p.regerando} — regerando a nota…` : 'verificando se saiu parecer novo nas matérias que já tinham nota…'}`;
   if (p.fase === 'material') return `⚙️ Modo automático${titulo}: montando o PDF, os apelidos e os itens do Podemos…`;
   return `⚙️ Modo automático: importando a pauta da ${sessaoBR(ev)}…`;
 }
@@ -61,10 +63,26 @@ function textoResumo(ev, r) {
       : `• Notas: ${r.comNota || 0} de ${r.numItens} com nota${semNota > 0 ? ` — ${semNota} sem nota${falhas ? ` (${falhas} falha(s) na geração)` : ''}: gere no painel ou com /analisar` : ''}.`,
     `• Responsáveis: ${cargaResponsaveis(r.responsaveis) || '—'}.`,
     `• Itens do Podemos: ${r.podemos && r.podemos.total ? `${r.podemos.total} (mensagem abaixo)` : 'nenhum de autoria, apensado ou relatoria'}.`];
+  L.push(...linhasPareceresNovos(r.atualizacoes));
   if ((r.enviosFalhos || []).length) L.push(`⚠ Não consegui mandar ao grupo: ${r.enviosFalhos.join('; ')}.`);
   if ((r.incertos || []).length) L.push(`⚠ Autoria ou apensados NÃO verificados (podem faltar entre os itens do Podemos): ${r.incertos.join(', ')}.`);
   L.push('O PDF é material de urgência: as notas geradas agora ainda não foram revisadas.');
   return L.join('\n');
+}
+/**
+ * O que a conferência de parecer novo achou (03/12/2026): uma linha por proposição com parecer novo — a nota foi
+ * regerada por isso —, e o que não deu para verificar ou regerar. Sem achado, não diz nada.
+ */
+function linhasPareceresNovos(a) {
+  if (!a) return [];
+  const L = [];
+  for (const n of a.novos || []) {
+    if (n.regerada) L.push(`🔄 Parecer novo — ${n.item}: ${n.parecer}. Por isso a nota foi regerada sobre o texto novo${n.editadaPor ? ` (a anterior, editada por ${n.editadaPor}, foi substituída)` : ''}.`);
+    else L.push(`⚠ Parecer novo — ${n.item}: ${n.parecer}. A nota NÃO foi regerada (${n.erro || 'falha na geração'}): regere no painel.`);
+  }
+  if ((a.inconclusas || []).length) L.push(`⚠ Não consegui verificar se há parecer novo em: ${a.inconclusas.join(', ')} (a Câmara não respondeu). Confira no painel, em "Verificar atualizações".`);
+  if (a.erro) L.push(`⚠ A verificação de parecer novo não rodou (${a.erro}). Confira no painel, em "Verificar atualizações".`);
+  return L;
 }
 const nomePdf = titulo => `${String(titulo || '').replace(/[^\w\- ]+/g, '').trim() || 'pauta'}.pdf`;
 
@@ -182,4 +200,4 @@ async function retomarRotinasInterrompidas(cfg) {
   return feitas;
 }
 
-module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoProgresso, textoResumo, cargaResponsaveis, nomePdf };
+module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoProgresso, textoResumo, linhasPareceresNovos, cargaResponsaveis, nomePdf };

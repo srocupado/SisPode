@@ -208,6 +208,101 @@ function ambiente({ ligado = true, respostas = [RESULTADO], ocupadoPor = 0, chav
       'na extensão, a importação automática não pergunta nem sobrescreve; a pauta nova mantém o responsável de quem já acompanhava a matéria e sorteia o resto');
   }
 
+  // PARECER NOVO (03/12/2026): depois de gerar ou aproveitar as notas, uma vez, a rotina confere as notas que já
+  // existiam; onde saiu parecer novo, regera a nota (mesmo editada por servidor) e avisa no grupo o porquê.
+  console.log('\n== 5. parecer novo: conferência, regeração e aviso ==');
+  {
+    const vm = require('vm');
+    const W = require(path.join(RAIZ, 'bot', 'src', 'worker.js'));
+    const DESDE = '2026-12-03T12:00:00.000Z';
+    /** Painel de mentira: as funções que a rotina chama pelo nome, sobre uma pauta em memória. */
+    const painel = ({ itens, novosDe = {}, inconclusas = [], estoura = [], geraErro = [], semChave = false }) => {
+      const reg = { verificados: [], gerados: [], carregados: [] };
+      const ctx = vm.createContext({
+        state: { pauta: { itens } }, window: {}, Promise, String, Date,
+        tipoLabel: s => s,
+        fbCarregarAnalise: async it => { reg.carregados.push(it.chave); return it._noBanco || null; },
+        verificarAtualizacaoItem: async it => {
+          reg.verificados.push(it.chave);
+          if (estoura.includes(it.chave)) throw new Error('Protocol error: timeout');
+          if (inconclusas.includes(it.chave)) return { novos: [], inconclusa: true };
+          return { novos: novosDe[it.chave] || [] };
+        },
+        _resumoNovos: novos => novos.map(n => `${n.rotulo}${n.data ? ' de ' + n.data.split('-').reverse().join('/') : ''}`).join('; '),
+        gerarAnaliseItem: async (it, forcar) => {
+          reg.gerados.push([it.chave, forcar]);
+          if (semChave) return;                                   // o painel só mostra o aviso e volta
+          if (geraErro.includes(it.chave)) throw new Error('HTTP 529 do provedor');
+          it.analise = { markdown: 'nota nova', documentos: [{ tipo: 'parecer', url: 'novo' }], geradoEm: '2026-12-03T12:07:00.000Z' };
+          it.analiseStatus = 'ok';
+        },
+      });
+      const page = { evaluate: async (fn, arg) => vm.runInContext(`(${fn.toString()})(${JSON.stringify(arg === undefined ? null : arg)})`, ctx) };
+      return { page, reg, itens };
+    };
+    const nota = (extra = {}) => ({ markdown: 'nota da equipe', documentos: [{ tipo: 'parecer', url: 'velho' }], geradoEm: '2026-11-25T15:00:00.000Z', ...extra });
+    const it = (sigla, numero, extra = {}) => ({ tipoCategoria: 'projeto', sigla, numero: String(numero), ano: '2025', chave: `${sigla}-${numero}-2025`, analiseStatus: 'ok', ...extra });
+    const rapido = { desde: DESDE, esperaMs: 5, folgaMs: 0 };
+
+    const P = painel({
+      itens: [
+        it('PL', 4675, { analise: nota({ editadoPor: 'Maria' }) }),                         // parecer novo, nota editada por servidora
+        it('PL', 10, { analise: nota() }),                                                   // em dia
+        it('PL', 20, { analise: nota({ geradoEm: '2026-12-03T12:03:00.000Z' }) }),           // gerada AGORA: acabou de ler a fonte
+        it('REQ', 30, { tipoCategoria: 'requerimento', analise: nota() }),                   // o botão não confere requerimento
+        it('PL', 40, { analise: nota({ docsDoAnalista: true }) }),                           // documento do analista: nada a comparar
+        it('PL', 50, { analise: { markdown: 'à mão', manual: true, geradoEm: '2026-11-25T15:00:00.000Z' } }),   // nota escrita à mão
+        it('PL', 60, { analise: null, analiseStatus: 'sem_analise', _noBanco: nota() }),     // nota da equipe ainda não lida do banco
+        it('PL', 70, { analise: null, analiseStatus: 'sem_analise' }),                       // sem nota
+      ],
+      novosDe: { 'PL-4675-2025': [{ rotulo: 'PRLP nº 3', data: '2026-12-02' }], 'PL-60-2025': [{ rotulo: 'PRLP nº 2', data: '2026-12-01' }] },
+    });
+    const prog = [];
+    const r = await W._teste.conferirPareceresNovos(P.page, { ...rapido, onProgress: p => prog.push(p) });
+    ok(P.reg.verificados.join() === 'PL-4675-2025,PL-10-2025,PL-60-2025' && r.verificadas === 3,
+      'confere só nota de projeto que já existia: fica de fora a gerada agora, a de requerimento, a de documento do analista, a escrita à mão e o item sem nota');
+    ok(P.reg.carregados.join() === 'PL-60-2025,PL-70-2025' && P.itens[6].analise.geradoEm === '2026-12-03T12:07:00.000Z', 'a nota da equipe que o painel ainda não tinha lido do banco entra na conferência');
+    ok(JSON.stringify(P.reg.gerados) === '[["PL-4675-2025",true],["PL-60-2025",true]]', 'onde saiu parecer novo, a nota é regerada (forçando: a que existe não é reaproveitada); a que está em dia fica como está');
+    ok(JSON.stringify(r.novos) === '[{"item":"PL 4675/2025","parecer":"PRLP nº 3 de 02/12/2026","regerada":true,"editadaPor":"Maria"},{"item":"PL 60/2025","parecer":"PRLP nº 2 de 01/12/2026","regerada":true}]' && !r.inconclusas.length,
+      'o retorno diz qual proposição, qual parecer novo e que a nota foi regerada — inclusive a editada por servidor, com o nome de quem editou');
+    ok(JSON.stringify(prog) === '[{"regerando":"PL 4675/2025"},{"regerando":"PL 60/2025"}]', 'o progresso avisa qual nota está sendo regerada');
+
+    const Q = painel({ itens: [it('PL', 1, { analise: nota() }), it('PL', 2, { analise: nota() }), it('PL', 3, { analise: nota() }), it('PL', 4, { analise: nota() })],
+      novosDe: { 'PL-1-2025': [{ rotulo: 'PRLP nº 2', data: '2026-12-02' }], 'PL-4-2025': [{ rotulo: 'SBT-A nº 1', data: '' }] }, inconclusas: ['PL-2-2025'], estoura: ['PL-3-2025'], geraErro: ['PL-1-2025'] });
+    const q = await W._teste.conferirPareceresNovos(Q.page, rapido);
+    ok(q.inconclusas.join() === 'PL 2/2025,PL 3/2025', 'fonte que não respondeu (ou conferência que estourou) fica como "não verificada", não como "em dia"');
+    ok(q.novos[0].regerada === false && /HTTP 529/.test(q.novos[0].erro) && q.novos[1].regerada === true && q.novos[1].parecer === 'SBT-A nº 1', 'falha ao regerar uma nota é dita e não impede as outras');
+    const S = painel({ itens: [it('PL', 1, { analise: nota() })], novosDe: { 'PL-1-2025': [{ rotulo: 'PRLP nº 2', data: '2026-12-02' }] } });
+    const s = await W._teste.conferirPareceresNovos(S.page, { ...rapido, regerar: false });
+    ok(!S.reg.gerados.length && s.novos[0].regerada === false && s.novos[0].erro === 'sem chave de IA', 'administrador sem chave: o parecer novo é apontado, e a nota não é regerada');
+    const T = painel({ itens: [it('PL', 1, { analise: nota() })], novosDe: { 'PL-1-2025': [{ rotulo: 'PRLP nº 2', data: '2026-12-02' }] }, semChave: true });
+    const t = await W._teste.conferirPareceresNovos(T.page, rapido);
+    ok(t.novos[0].regerada === false && t.novos[0].erro === 'a nota não foi gerada', 'geração que volta sem nota nova (a anterior continua lá) não é dada como regerada');
+
+    // o aviso no grupo
+    const L = A.linhasPareceresNovos(r);
+    ok(L.length === 2 && L[0] === '🔄 Parecer novo — PL 4675/2025: PRLP nº 3 de 02/12/2026. Por isso a nota foi regerada sobre o texto novo (a anterior, editada por Maria, foi substituída).'
+      && L[1] === '🔄 Parecer novo — PL 60/2025: PRLP nº 2 de 01/12/2026. Por isso a nota foi regerada sobre o texto novo.', 'o grupo é avisado de qual proposição teve parecer novo e de que foi por isso que a nota foi regerada');
+    const Lq = A.linhasPareceresNovos(q);
+    ok(/^⚠ Parecer novo — PL 1\/2025: PRLP nº 2 de 02\/12\/2026\. A nota NÃO foi regerada \(HTTP 529 do provedor\): regere no painel\.$/.test(Lq[0]) && /^⚠ Não consegui verificar se há parecer novo em: PL 2\/2025, PL 3\/2025/.test(Lq[2]),
+      'o que não deu para regerar ou verificar também é dito');
+    ok(!A.linhasPareceresNovos(null).length && !A.linhasPareceresNovos({ verificadas: 5, novos: [], inconclusas: [] }).length, 'sem parecer novo, o resumo não ganha linha nenhuma');
+    const resumo = A.textoResumo(EV, { ...RESULTADO, atualizacoes: r });
+    ok(resumo.split('\n').some(l => l.startsWith('🔄 Parecer novo — PL 4675/2025')) && resumo.indexOf('🔄 Parecer novo') > resumo.indexOf('• Itens do Podemos') && resumo.indexOf('🔄 Parecer novo') < resumo.indexOf('O PDF é material de urgência'), 'as linhas entram no resumo que fecha a rotina no grupo');
+    ok(A.textoProgresso(EV, { fase: 'atualizacoes', titulo: 'Pauta — 03/12/2026' }) === '⚙️ Modo automático — Pauta — 03/12/2026: verificando se saiu parecer novo nas matérias que já tinham nota…'
+      && A.textoProgresso(EV, { fase: 'atualizacoes', titulo: 'Pauta — 03/12/2026', regerando: 'PL 4675/2025' }) === '⚙️ Modo automático — Pauta — 03/12/2026: saiu parecer novo do PL 4675/2025 — regerando a nota…', 'o aviso de andamento diz que está verificando e qual nota está regerando');
+
+    // a ligação: uma vez por rotina, depois das notas e antes do material; falha não derruba a rotina
+    const worker = fs.readFileSync(path.join(RAIZ, 'bot', 'src', 'worker.js'), 'utf8');
+    const rot = worker.slice(worker.indexOf('async function rotinaPautaDaSessao('), worker.indexOf('/** Renderiza o HTML de impressão'));
+    ok((rot.match(/conferirPareceresNovos\(/g) || []).length === 1 && rot.indexOf('gerarEAguardar(page,') < rot.indexOf('conferirPareceresNovos(') && rot.indexOf('conferirPareceresNovos(') < rot.indexOf("await fase('material'"),
+      'a conferência roda uma vez só por rotina: depois de gerar (ou aproveitar) as notas e antes de montar o PDF');
+    ok(/conferirPareceresNovos\(page, \{ desde: inicio, regerar: !!perfil\?\.apiKey,/.test(rot) && /catch \(e\) \{ atualizacoes = \{ verificadas: 0, novos: \[\], inconclusas: \[\], erro:/.test(rot) && /return \{ \.\.\.pauta, notas, atualizacoes,/.test(rot),
+      'só regera com chave de IA; se a conferência falhar, o material sai do mesmo jeito e o resumo diz que ela não rodou');
+    ok(/'verificarAtualizacaoItem', '_resumoNovos'/.test(worker) && /'gerarAnaliseItem'/.test(worker), 'as funções do painel que a conferência usa são conferidas ao abrir o painel');
+    ok(/^⚠ A verificação de parecer novo não rodou \(tempo esgotado\)/.test(A.linhasPareceresNovos({ novos: [], inconclusas: [], erro: 'tempo esgotado' })[0]), 'conferência que não rodou é dita no resumo');
+  }
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error('ERRO FATAL:', e); process.exit(1); });

@@ -124,13 +124,13 @@ function formatarFaltantesTexto(r) {
 // ============================================================
 //  ACOMPANHAMENTO AUTOMÁTICO (26/11/2026) — /faltamvotar auto on|off
 // ============================================================
-// Pedido da Liderança: numa votação nominal, depois que 257 deputados já votaram (o quórum de deliberação), o
-// grupo recebe UMA mensagem com quem do Podemos ainda não votou, e ela se atualiza a cada 15 segundos. Para
-// quando toda a bancada votou ou a votação encerra. Antes dos 257, a lista continua saindo só para quem pedir
-// (/faltamvotar ou a pergunta ao bot).
+// Pedido da Liderança: numa votação nominal, o grupo recebe UMA mensagem com quem do Podemos ainda não votou, e
+// ela se atualiza a cada 15 segundos. Para quando toda a bancada votou ou a votação encerra.
+// Até 02/12/2026 a mensagem só saía depois de 257 votos na Casa (o quórum de deliberação); a pedido, sai desde a
+// abertura da votação, assim que o painel traz os votos individuais.
 // Substitui a "rede de segurança" (um aviso quando 80% da Casa tinha votado e havia deputado PRESENTE sem voto):
 // como o painel só marca o deputado como presente depois que ele vota, aquela lista saía sempre vazia.
-const ACOMP_INTERVALO_MS = 15e3, ACOMP_MINIMO_CASA = 257;
+const ACOMP_INTERVALO_MS = 15e3;
 const ACOMP_MAX_ERROS = 8;     // tentativas seguidas de publicar que falham (dois minutos) até desistir da votação
 const ACOMP_MAX_FALHAS = 40;   // leituras seguidas sem resposta do painel (10 minutos) até suspender o acompanhamento
 
@@ -177,7 +177,7 @@ function criarAcompanhamentoFaltantes(cfg) {
   const consultarPorId = cfg.consultarPorId || (id => retratoDaVotacao(id, 'PODE'));
   const ligado = cfg.ligado || (() => true), agora = cfg.agora || (() => new Date());
   const timers = cfg.timers || { setInterval, clearInterval };
-  const intervaloMs = cfg.intervaloMs || ACOMP_INTERVALO_MS, minimo = cfg.minimoCasa || ACOMP_MINIMO_CASA;
+  const intervaloMs = cfg.intervaloMs || ACOMP_INTERVALO_MS;
   const concluidas = new Set();
   let atual = null;   // { id, titulo, msg, ultimo, lidoEm, fechadas, ocupado, timer }
 
@@ -245,7 +245,6 @@ function criarAcompanhamentoFaltantes(cfg) {
         return;
       }
       a.fechadas = 0; a.ultimo = r; a.lidoEm = horaBrasilia(agora());
-      if (!a.msg && (r.casaRegistrou || 0) < minimo) return;   // ainda não há 257 votos: quem quiser a lista, pede
       if (!r.naoVotaram.length) { await publicar(a, formatarAcompanhamento(r, { titulo: a.titulo })); concluir(a); return; }
       await publicar(a, formatarAcompanhamento(r, { titulo: a.titulo, hora: a.lidoEm }));
       a.erros = 0;
@@ -278,4 +277,4 @@ function criarAcompanhamentoFaltantes(cfg) {
   return { acompanhar, parar, desligar, passo, emCurso: () => (atual ? { id: atual.id, titulo: atual.titulo, comMensagem: !!atual.msg } : null) };
 }
 
-module.exports = { faltamVotar, retratoDaVotacao, formatarFaltantes, formatarFaltantesTexto, formatarAcompanhamento, criarAcompanhamentoFaltantes, horaBrasilia, ACOMP_INTERVALO_MS, ACOMP_MINIMO_CASA, ACOMP_MAX_FALHAS, ACOMP_MAX_ERROS };
+module.exports = { faltamVotar, retratoDaVotacao, formatarFaltantes, formatarFaltantesTexto, formatarAcompanhamento, criarAcompanhamentoFaltantes, horaBrasilia, ACOMP_INTERVALO_MS, ACOMP_MAX_FALHAS, ACOMP_MAX_ERROS };

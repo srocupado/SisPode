@@ -3841,6 +3841,15 @@ async function carregarPautasPlenario() {
 async function importarPautaPlenario(id) {
   const sel = document.getElementById('select-pauta-plenario');
   try {
+    // A pauta gravada no Plenário já cria a sessão dela aqui (03/12/2026): abre a que existe, em vez de duplicar.
+    const jaCriada = await fbCarregarUma(`pauta-${id}`).catch(() => null);
+    if (jaCriada) {
+      fecharModal('modal-nova-sessao');
+      await carregarSessao(jaCriada);
+      carregarHistorico();
+      mostrarToast('Esta pauta já tem sessão: abri a que existe.', 'sucesso');
+      return;
+    }
     const res = await fetch(`${FIREBASE_URL}/pautas/${encodeURIComponent(id)}.json`);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const pauta = await res.json();

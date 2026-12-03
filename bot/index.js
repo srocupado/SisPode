@@ -86,12 +86,12 @@ const TEXTO_AJUDA =
   '/votacao [dd/mm/aaaa] — votações nominais do Plenário; gera a IMAGEM do placar da bancada\n' +
   '/quorum — presença AO VIVO no Plenário (painel público do app Infoleg)\n' +
   '/oradores [dd/mm/aaaa] [filtro] — quem falou/foi chamado/aguarda para falar na sessão, por lista (Breves, Lideranças, Discussão/Encaminhamento). Ex.: /oradores · /oradores 15/07/2026 · /oradores breves\n' +
-  '/faltamvotar — na votação NOMINAL aberta, quem do Podemos ainda não votou. Admin: /faltamvotar auto on|off — acompanhamento automático: depois que 257 deputados votaram, uma mensagem no grupo com quem do Podemos falta, atualizada a cada 15 segundos\n' +
+  '/faltamvotar — na votação NOMINAL aberta, quem do Podemos ainda não votou. Admin: /faltamvotar auto on|off — acompanhamento automático: desde a abertura da votação, uma mensagem no grupo com quem do Podemos falta, atualizada a cada 15 segundos\n' +
   '/regimento <artigo|dúvida> (ou /ri) — texto VIGENTE do Regimento Interno. Ex.: /ri 95 · /ri verificação de votação · /ri quantas assinaturas para CPI\n' +
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
-  '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador) e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
+  '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
   '/backups — (admin) backups locais de pautas e análises; restaura o que faltar\n' +
   '/documentos PL 1234/2026 — lista documentos da tramitação que NÃO entraram na nota\n' +
   '/baixar PL 1234/2026 — envia os PDFs (usados na nota + adicionais) para você baixar\n' +
@@ -1369,7 +1369,7 @@ bot.command('auto', async ctx => {
     catch (e) { return ctx.reply(`Não consegui gravar o modo automático (${e.message}). Ficou como estava.`); }
     if (arg === 'off') return ctx.reply('Modo automático DESLIGADO. Na convocação, o bot volta a mandar só a mensagem de sempre.');
     const semChave = !getPerfil(ADMIN_USER_ID)?.apiKey;
-    return ctx.reply('Modo automático LIGADO. Quando sair convocação com pauta, eu importo a pauta da sessão, gero as notas das matérias pendentes na sua chave e ponho no grupo o PDF, os apelidos e os itens do Podemos.' +
+    return ctx.reply('Modo automático LIGADO. Quando sair convocação com pauta, eu importo a pauta da sessão, gero as notas das matérias pendentes na sua chave, regero a nota da matéria que teve parecer novo (aviso qual) e ponho no grupo o PDF, os apelidos e os itens do Podemos.' +
       (semChave ? '\n⚠ Você está sem chave de IA: configure com /config no privado, senão as notas não serão geradas.' : ''));
   }
   const s = await statusAuto();
@@ -1539,10 +1539,10 @@ async function cmdFaltamVotar(ctx) {
     const on = /\bon\b|liga/.test(arg), off = /\boff\b|desliga/.test(arg);
     if (on || off) {
       setFaltantesAuto(on);
-      return ctx.reply(on ? 'Acompanhamento automático dos faltantes LIGADO. Em cada votação nominal, depois que 257 deputados tiverem votado, ponho no grupo quem do Podemos ainda não votou e atualizo a mensagem a cada 15 segundos, até a bancada toda votar ou a votação encerrar.'
+      return ctx.reply(on ? 'Acompanhamento automático dos faltantes LIGADO. Em cada votação nominal, desde a abertura, ponho no grupo quem do Podemos ainda não votou e atualizo a mensagem a cada 15 segundos, até a bancada toda votar ou a votação encerrar.'
         : 'Acompanhamento automático dos faltantes DESLIGADO. A lista continua saindo para quem pedir, com /faltamvotar ou perguntando.');
     }
-    return ctx.reply(`Acompanhamento automático dos faltantes: ${getFaltantesAuto() ? '🟢 ligado' : '🔴 desligado'}. Ligado, depois de 257 votos na Casa o grupo recebe quem do Podemos falta votar, com atualização a cada 15 segundos. Use /faltamvotar auto on|off.`);
+    return ctx.reply(`Acompanhamento automático dos faltantes: ${getFaltantesAuto() ? '🟢 ligado' : '🔴 desligado'}. Ligado, desde a abertura de cada votação nominal o grupo recebe quem do Podemos falta votar, com atualização a cada 15 segundos. Use /faltamvotar auto on|off.`);
   }
   return responderFaltantes(ctx);
 }
