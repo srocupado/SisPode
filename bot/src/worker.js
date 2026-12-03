@@ -193,18 +193,78 @@ async function gerarEAguardar(page, { onProgress, timeoutMin = 45 } = {}) {
 
 
 /**
+ * PARECER NOVO (03/12/2026; pedido da Liderança): depois de gerar ou aproveitar as notas da pauta, UMA vez, a
+ * rotina automática roda a conferência do botão "Verificar atualizações" nas notas que já existiam (as geradas
+ * agora acabaram de ler a fonte). Onde saiu documento operativo novo (parecer, substitutivo), a nota é REGERADA
+ * inteira — mesmo que um servidor a tenha editado: foi a decisão — e o grupo é avisado de qual proposição e por quê.
+ * `desde`: ISO do início da rotina (nota com geradoEm anterior é "aproveitada"). `regerar`: há chave de IA.
+ * Uma chamada curta ao painel por item (a conferência consulta a Câmara; a geração leva minutos e é observada
+ * por polling, como no "Gerar todas").
+ * Devolve { verificadas, novos: [{ item, parecer, regerada, editadaPor?, erro? }], inconclusas: [item] }.
+ */
+async function conferirPareceresNovos(page, { desde, regerar = true, onProgress, timeoutItemMin = 12, esperaMs = 5000, folgaMs = 4000 } = {}) {
+  /* eslint-disable no-undef */
+  const candidatos = await page.evaluate(async desde => {
+    const itens = state.pauta.itens;
+    // Pauta recém-importada sem "Gerar todas" (administrador sem chave): as notas da equipe ainda não foram lidas.
+    await Promise.all(itens.filter(it => !it.analise).map(it => fbCarregarAnalise(it).then(a => { if (a) { it.analise = a; it.analiseStatus = 'ok'; } }).catch(() => {})));
+    return itens.map((it, i) => ({ i, it })).filter(({ it }) => it.tipoCategoria === 'projeto' && it.analise?.documentos && !it.analise.docsDoAnalista && String(it.analise.geradoEm || '') < desde).map(({ i }) => i);
+  }, desde);
+  const out = { verificadas: candidatos.length, novos: [], inconclusas: [] };
+  for (const i of candidatos) {
+    let d;
+    try {
+      d = await page.evaluate(async i => {
+        const it = state.pauta.itens[i], item = `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
+        const r = await verificarAtualizacaoItem(it);
+        return { item, parecer: r && r.novos && r.novos.length ? _resumoNovos(r.novos) : '', inconclusa: !!(r && r.inconclusa), editadaPor: it.analise.editadoPor || '' };
+      }, i);
+    } catch (e) {
+      d = { item: await page.evaluate(i => { const it = state.pauta.itens[i]; return `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`; }, i).catch(() => `item ${i + 1}`), parecer: '', inconclusa: true };
+    }
+    if (d.inconclusa) { out.inconclusas.push(d.item); continue; }
+    if (!d.parecer) continue;
+    const novo = { item: d.item, parecer: d.parecer, regerada: false, ...(d.editadaPor ? { editadaPor: d.editadaPor } : {}) };
+    out.novos.push(novo);
+    if (!regerar) { novo.erro = 'sem chave de IA'; continue; }
+    if (onProgress) { try { await onProgress({ regerando: d.item }); } catch (_) {} }
+    try {
+      await page.evaluate(i => {
+        const it = state.pauta.itens[i];
+        window.__reg = { fim: false };
+        gerarAnaliseItem(it, true).catch(e => { it.analiseStatus = 'erro'; it.analiseErro = e.message; }).finally(() => { window.__reg.fim = true; });
+      }, i);
+      const limite = Date.now() + timeoutItemMin * 60e3;
+      let st = { fim: false };
+      while (!st.fim && Date.now() < limite) {
+        await new Promise(r => setTimeout(r, esperaMs));
+        st = await page.evaluate(i => { const it = state.pauta.itens[i]; return { fim: !!(window.__reg && window.__reg.fim), status: it.analiseStatus, geradoEm: it.analise?.geradoEm || '', erro: it.analiseErro || '' }; }, i);
+      }
+      if (!st.fim) novo.erro = `a geração passou de ${timeoutItemMin} minutos`;
+      else if (st.status === 'ok' && String(st.geradoEm) >= desde) { novo.regerada = true; await new Promise(r => setTimeout(r, folgaMs)); }   // folga para a gravação da nota
+      else novo.erro = st.erro || 'a nota não foi gerada';
+    } catch (e) { novo.erro = String(e.message || e).slice(0, 120); }
+  }
+  /* eslint-enable no-undef */
+  return out;
+}
+
+/**
  * ROTINA AUTOMÁTICA (/auto, 26/11/2026): a pauta de uma sessão convocada, do site da Câmara ao material pronto —
  * tudo com o código do painel, como se um analista fizesse à mão.
  *   1. Pauta: se a equipe já importou a desta sessão, é ela que vale (nada é sobrescrito). Senão, baixa a pauta
  *      oficial (o PDF do link "Pauta" da página da sessão) e importa pelo caminho do calendário do Plenário, em
  *      modo automático: responsável mantido para a matéria que volta, sorteio para as demais.
  *   2. Notas: "Gerar todas" na chave de `perfil` — só as matérias sem nota são geradas. Sem chave, a etapa é pulada.
- *   3. Material: o PDF institucional, a mensagem dos apelidos e os itens do Podemos na pauta.
- * `sessao`: { id, data: 'AAAA-MM-DD', hora: 'HH:MM' }. onProgress({ fase, ...retrato }) — fase 'pauta' | 'notas' | 'material'.
+ *   3. Parecer novo: as notas que já existiam são conferidas contra a Câmara, uma vez; onde saiu parecer novo, a
+ *      nota é regerada (conferirPareceresNovos).
+ *   4. Material: o PDF institucional, a mensagem dos apelidos e os itens do Podemos na pauta.
+ * `sessao`: { id, data: 'AAAA-MM-DD', hora: 'HH:MM' }. onProgress({ fase, ...retrato }) — fase 'pauta' | 'notas' | 'atualizacoes' | 'material'.
  * Devolve { semPdf: true } quando a página da sessão ainda não tem o PDF da pauta; senão
- * { pautaId, titulo, numItens, existente, responsaveis, notas, semChave, apelidos, podemos: { texto, total }, incertos, pdf }.
+ * { pautaId, titulo, numItens, existente, responsaveis, notas, atualizacoes, semChave, apelidos, podemos: { texto, total }, incertos, pdf }.
  */
 async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60 }) {
+  const inicio = new Date().toISOString();
   const { browser, page } = await abrirPainel({ perfil });
   const fase = async (f, extra = {}) => { if (onProgress) { try { await onProgress({ fase: f, ...extra }); } catch (_) {} } };
   try {
@@ -262,6 +322,13 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
       notas = await gerarEAguardar(page, { timeoutMin, onProgress: p => fase('notas', { ...pauta, ...p }) });
     }
 
+    // Parecer novo nas notas que já existiam: confere uma vez e regera onde saiu texto novo. Falha aqui não
+    // impede o material: o grupo recebe o PDF com as notas que há e o aviso de que a conferência não rodou.
+    await fase('atualizacoes', pauta);
+    let atualizacoes;
+    try { atualizacoes = await conferirPareceresNovos(page, { desde: inicio, regerar: !!perfil?.apiKey, onProgress: p => fase('atualizacoes', { ...pauta, ...p }) }); }
+    catch (e) { atualizacoes = { verificadas: 0, novos: [], inconclusas: [], erro: String(e.message || e).slice(0, 120) }; }
+
     await fase('material', pauta);
     // Autoria e apensados resolvidos (com teto de tempo): deles saem os itens do Podemos e os selos do índice.
     await page.waitForFunction(() => (state.pauta?.itens || []).every(it => ['ok', 'erro'].includes(it.enriquecimento?.status)), { timeout: 240000 }).catch(() => { /* segue com o que houver */ });
@@ -285,7 +352,7 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
     });
     const pdf = await imprimirHtml(browser, material.html);
     delete material.html;
-    return { ...pauta, notas, semChave: !perfil?.apiKey, ...material, pdf };
+    return { ...pauta, notas, atualizacoes, semChave: !perfil?.apiKey, ...material, pdf };
   } finally {
     await soltarPainel(page);
   }
@@ -479,4 +546,4 @@ async function resumoSessao({ pautaId, dataISO }) {
   }
 }
 
-module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, emUso: () => _emUso } };
+module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, emUso: () => _emUso } };

@@ -91,7 +91,7 @@ const TEXTO_AJUDA =
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
-  '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador) e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
+  '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
   '/backups — (admin) backups locais de pautas e análises; restaura o que faltar\n' +
   '/documentos PL 1234/2026 — lista documentos da tramitação que NÃO entraram na nota\n' +
   '/baixar PL 1234/2026 — envia os PDFs (usados na nota + adicionais) para você baixar\n' +
@@ -1369,7 +1369,7 @@ bot.command('auto', async ctx => {
     catch (e) { return ctx.reply(`Não consegui gravar o modo automático (${e.message}). Ficou como estava.`); }
     if (arg === 'off') return ctx.reply('Modo automático DESLIGADO. Na convocação, o bot volta a mandar só a mensagem de sempre.');
     const semChave = !getPerfil(ADMIN_USER_ID)?.apiKey;
-    return ctx.reply('Modo automático LIGADO. Quando sair convocação com pauta, eu importo a pauta da sessão, gero as notas das matérias pendentes na sua chave e ponho no grupo o PDF, os apelidos e os itens do Podemos.' +
+    return ctx.reply('Modo automático LIGADO. Quando sair convocação com pauta, eu importo a pauta da sessão, gero as notas das matérias pendentes na sua chave, regero a nota da matéria que teve parecer novo (aviso qual) e ponho no grupo o PDF, os apelidos e os itens do Podemos.' +
       (semChave ? '\n⚠ Você está sem chave de IA: configure com /config no privado, senão as notas não serão geradas.' : ''));
   }
   const s = await statusAuto();
