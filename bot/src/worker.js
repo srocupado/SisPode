@@ -239,6 +239,8 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
       if (ja) {
         await carregarPautaPorId(ja[0]);
         if (!state.pauta || state.pauta.id !== ja[0]) return { erro: `o painel não conseguiu abrir a pauta "${ja[0]}"` };
+        // pauta de antes de 03/12/2026 (ou gravada por versão antiga da extensão): garante a sessão dela em Destaques
+        if (typeof sincronizarSessaoDestaques === 'function') { try { await sincronizarSessaoDestaques(state.pauta); } catch (_) {} }
         return retrato(true);
       }
       const pdf = await plenPdfDaSessao(ev.id);

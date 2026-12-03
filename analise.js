@@ -6224,6 +6224,80 @@ async function _fbSalvarPautaExec(pauta) {
   state.ultimoSave = new Date().toISOString();
   state.historico.indice = null;   // invalida o cache da busca no histórico
   atualizarStatusSync(state.dirty ? 'pendente' : 'ok');
+  // A pauta gravada já aparece como sessão no módulo de Destaques. Falha aqui não é falha da pauta.
+  try { await sincronizarSessaoDestaques(pauta); } catch (e) { console.warn('Destaques: sessão da pauta não sincronizada:', e.message); }
+}
+
+// ============================================================
+//  SESSÃO NO MÓDULO DE DESTAQUES (03/12/2026)
+// ============================================================
+// Pedido da Liderança: pauta criada no Plenário (pela extensão ou pelo bot, que usa este mesmo código) já nasce
+// como sessão no módulo de Destaques, sem ninguém precisar abrir o módulo e importar a pauta à mão.
+//   - uma sessão por pauta, com id fixo ("pauta-" + id da pauta): pauta de outro dia, com outro nome, é outra sessão;
+//   - pauta que muda depois: só os itens novos são ACRESCENTADOS à sessão; nada é removido nem regravado (os
+//     destaques lançados pela equipe ficam como estão);
+//   - nota avulsa e nota individual não são pauta de Plenário e ficam de fora.
+const _destaquesSinc = new Map();   // id da pauta → itens já levados à sessão (não reconsulta a cada autosave)
+
+/** Os itens da pauta na forma em que o módulo de Destaques guarda as proposições (a mesma de "importar pauta do Plenário"). */
+function destaquesPropsDaPauta(pauta) {
+  return ((pauta && pauta.itens) || [])
+    .filter(it => it && it.sigla && it.numero != null && it.ano != null)
+    .map(it => ({
+      sigla: it.sigla,
+      numero: /^\d+$/.test(String(it.numero)) ? parseInt(it.numero, 10) : it.numero,
+      ano: parseInt(it.ano, 10),
+      chave: it.chave || `${it.sigla} ${it.numero}/${it.ano}`,
+      tipoCategoria: it.tipoCategoria || null,
+      ementaPauta: it.ementa || null,
+      projetoUrgenciado: it.projetoUrgenciado || null,
+      idCamara: null, ementa: null, autor: null, statusDesc: null, destaques: [], ultimaSync: null,
+    }));
+}
+
+/**
+ * Cria a sessão de Destaques da pauta ou acrescenta a ela os itens novos. Devolve null (nada a fazer),
+ * { criada: true, itens } ou { criada: false, acrescentados }. Lança se o Firebase não responder.
+ */
+async function sincronizarSessaoDestaques(pauta) {
+  if (!pauta || !pauta.id || pauta.origem === 'avulsa' || pauta.notaIndividual) return null;
+  const props = destaquesPropsDaPauta(pauta);
+  if (!props.length) return null;
+  const norm = c => String(c || '').toUpperCase().replace(/[\s/]+/g, '-');
+  const assinatura = props.map(p => norm(p.chave)).join('|');
+  if (_destaquesSinc.get(pauta.id) === assinatura) return null;
+
+  const id = `pauta-${pauta.id}`, base = `${FIREBASE_URL}/sessoes/${encodeURIComponent(id)}`;
+  const gravar = async (url, corpo) => {
+    const r = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    if (!r.ok) throw new Error(`Firebase HTTP ${r.status}`);
+  };
+  const rs = await fetch(`${base}.json?shallow=true`);
+  if (!rs.ok) throw new Error(`Firebase HTTP ${rs.status}`);
+  let resultado;
+  if (!(await rs.json())) {
+    // A data é a da sessão, quando a pauta a traz: é por ela que o bot acha a sessão do dia na hora do destaque.
+    const dia = String(pauta.sessaoOficial?.data || '').match(/^\d{4}-\d{2}-\d{2}/)?.[0]
+      || (String(pauta.id).match(/^(\d{2})-(\d{2})-(\d{4})/) || []).slice(1).reverse().join('-');
+    await gravar(`${base}.json`, {
+      id, pautaId: pauta.id, titulo: `Sessão — ${pauta.nome || pauta.periodo || pauta.titulo || pauta.id}`,
+      data: dia ? `${dia}T12:00:00.000Z` : new Date().toISOString(), proposicoes: props,
+    });
+    resultado = { criada: true, itens: props.length };
+  } else {
+    const rp = await fetch(`${base}/proposicoes.json`);
+    if (!rp.ok) throw new Error(`Firebase HTTP ${rp.status}`);
+    const remotas = (await rp.json()) || [];
+    const entradas = Array.isArray(remotas) ? remotas.map((v, i) => [String(i), v]) : Object.entries(remotas);
+    const jaTem = new Set(entradas.map(([, p]) => norm(p && p.chave)));
+    const posicoes = entradas.map(([k]) => Number(k)).filter(Number.isInteger);
+    let prox = posicoes.length ? Math.max(...posicoes) + 1 : 0;
+    const novos = props.filter(p => !jaTem.has(norm(p.chave)));
+    for (const p of novos) await gravar(`${base}/proposicoes/${prox++}.json`, p);
+    resultado = { criada: false, acrescentados: novos.length };
+  }
+  _destaquesSinc.set(pauta.id, assinatura);
+  return resultado;
 }
 
 function marcarSujo() {

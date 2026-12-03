@@ -15,6 +15,7 @@ Analise e oriente a votação de destaques de projetos de lei nas sessões do Pl
 
 **Carregamento da pauta**
 - Carregue o PDF da pauta comentada da sessão para extrair automaticamente as proposições
+- **Sessão criada sozinha** (03/12/2026): pauta gravada no módulo de Plenário — pela extensão ou pelo bot — já aparece aqui como sessão ("Sessão — [nome da pauta]"), uma por pauta. Se a pauta ganha itens depois, só os novos são acrescentados; nada é removido, e os destaques já lançados ficam como estão. Notas avulsas e individuais não criam sessão. "Importar pauta do Plenário" abre a sessão que já existe, em vez de duplicar
 - Consulta os destaques de cada proposição em tempo real via API de Dados Abertos da Câmara
 - Mantém histórico de sessões anteriores com busca por proposição
 - Sincroniza sessões entre dispositivos via **Firebase Realtime Database** (atualização automática a cada 20 s)
