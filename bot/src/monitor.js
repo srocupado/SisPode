@@ -896,8 +896,8 @@ const QUORUM_MIN = 257;       // maioria absoluta (257 de 513) — quórum de de
 let _presencaSessao = null;   // numSessao com aviso de presença já enviado
 let _quorumSessao = null;     // numSessao com aviso de quórum já enviado (ambos persistidos)
 
-// ACOMPANHAMENTO DOS FALTANTES (26/11/2026; ver faltamvotar.js): na votação nominal, depois que 257 deputados
-// votaram, o grupo recebe UMA mensagem com quem do Podemos ainda não votou, atualizada a cada 15 segundos, até a
+// ACOMPANHAMENTO DOS FALTANTES (26/11/2026; ver faltamvotar.js): na votação nominal, desde a abertura,
+// o grupo recebe UMA mensagem com quem do Podemos ainda não votou, atualizada a cada 15 segundos, até a
 // bancada toda votar ou a votação encerrar. Substitui a "rede de segurança" (um aviso aos 80% da Casa, só com
 // deputado PRESENTE sem voto — lista que saía sempre vazia, porque o painel só marca presença depois do voto).
 // Liga/desliga persistido (/faltamvotar auto on|off).
