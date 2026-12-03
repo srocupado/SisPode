@@ -2138,10 +2138,12 @@ async function buscarTextoEmenda(d, prop) {
         // 1ª tentativa: link cujo href contém "SSP" no filename
         linkSSP = todosLinks.find(l => /[=+]SSP[+%]/i.test(l.href))?.href || null;
 
-        // 2ª tentativa: procurar "substitut" no texto de cada linha da tabela
+        // 2ª tentativa: a linha que É um substitutivo — pelas colunas "Emenda" e "Tipo de Emenda", não pela ementa.
+        // Emenda de Plenário cuja ementa cita "o Substitutivo" não é o substitutivo: no PL 4675/2025 (03/12/2026) o
+        // DTQ 2 foi analisado contra a EMP 4 ("…na forma proposta pelo Substitutivo…") e saiu "não encontrado".
         if (!linkSSP) {
           for (const row of docPag.querySelectorAll('tr')) {
-            const rt = row.textContent;
+            const rt = Array.from(row.querySelectorAll('td')).slice(0, 2).map(td => td.textContent).join(' ');
             console.log('[IA] row texto (100):', rt.slice(0, 100).replace(/\s+/g,' '));
             if (/substitut/i.test(rt)) {
               const el = row.querySelector('a[href*="prop_mostrarintegra"], a[href*="codteor"]');
