@@ -46,6 +46,10 @@ module.exports = {
   MONITOR_ATIVO:  (process.env.MONITOR_ATIVO || '1').trim() !== '0',
   MONITOR_ENSAIO: (process.env.MONITOR_ENSAIO || '1').trim() !== '0',
 
+  // Monitor de Medidas Provisórias (sonda no Planalto + aviso de MP nova).
+  // MP_MONITOR=0 desliga a sonda; o /mp <número> continua funcionando.
+  MP_MONITOR: (process.env.MP_MONITOR || '1').trim() !== '0',
+
   // PDF oficial da Pauta da Semana (a Câmara sobrescreve o mesmo arquivo)
   PAUTA_URL: 'https://www.camara.leg.br/internet/plenario/pautadasemana/pauta_s.pdf',
 

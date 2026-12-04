@@ -45,6 +45,7 @@ as notas técnicas e os documentos oficiais.
 | `/varrercomissoes [data]` | **Varre todas** as comissões com reunião deliberativa e mostra onde há projeto de **autoria ou relatoria do Podemos** (leva alguns segundos) |
 | `/colegio PL 1234/2026` | **Ficha de uma proposição avulsa** no formato do resumo da Reunião de Líderes — para o que não entrou na lista. Os fatos (situação da urgência, apensação, relatoria, parecer, retorno do Senado, marcações do Podemos) saem **na hora**; o resumo por IA vem em seguida |
 | `/ata` | **Modo de anotação da Reunião de Líderes** — você vai escrevendo (ou ditando) o que for definido e, ao final, o bot monta a **mensagem pronta para o WhatsApp** da bancada. Ver a seção abaixo |
+| `/mp 1404` | **Nota técnica de Medida Provisória em Word**, para revisar e editar. O bot lê a MP no site do Planalto, calcula os prazos (emendas, sobrestamento e eficácia, com o desconto do recesso) e redige a nota na **sua** chave: frase-síntese, quadros "O que a MP faz" e "Pontos de atenção", uma seção com quadro para cada instrumento, leitura de conjunto, regulamentação e vigência. Só no privado; leva alguns minutos e vai só para você, com a mensagem pronta para o grupo dos deputados. Também aceita `/mp 1404/2026` |
 | `/ajuda` | Lista os comandos |
 
 > As três também funcionam em **linguagem natural**: *"tem projeto do Podemos na pauta da CCJ amanhã?"*, *"quais comissões se reúnem hoje?"*, *"quais comissões com reunião hoje têm algo do PT?"*. Tudo é dado oficial da API de Dados Abertos — o bot **não inventa**: sem reunião, diz que não há; comissão ambígua, pergunta qual.
@@ -107,6 +108,20 @@ O bot monitora o site da Câmara em horário útil (seg–sex) e, quando sai
 pauta de semana nova, avisa **no privado de cada analista autorizado** —
 com o botão "📥 Importar para o SisPode" pronto. (Basta estar autorizado;
 não precisa ativar nada.)
+
+### Medida Provisória nova
+
+O bot confere o site do Planalto de tempos em tempos. Quando sai MP nova, o
+**administrador** e quem ele marcou em `/mpdestinos` recebem o aviso com a
+ementa e os **prazos** (emendas, sobrestamento e eficácia). A nota técnica
+dessas MPs é gerada pelo administrador, no botão do aviso, e chega em Word a
+ele e aos marcados. Quem não está na lista pode pedir a nota de qualquer MP
+com `/mp <número>`.
+
+A nota é um **rascunho para revisão**: confira os dispositivos e os valores
+antes de repassar. Se a legenda do arquivo trouxer um ⚠️ (nota em texto
+corrido, sem pesquisa de contexto ou sem análise da IA), é porque alguma
+etapa não saiu — o motivo está escrito ali.
 
 ## Dicas e limites
 

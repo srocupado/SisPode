@@ -48,6 +48,10 @@ roteador — o bot conecta para fora (long polling), como um navegador.
      de voz padrão
    - `TRANSPARENCIA_CHAVE` — (opcional) chave do Portal da Transparência,
      para o `/labsmapa` agregar também as emendas pagas (Labs → Mapa Territorial)
+   - `MP_MONITOR` — (opcional) `0` desliga a conferência automática de
+     Medida Provisória nova no site do Planalto. Ligada (padrão), o bot avisa
+     o administrador — e quem ele marcar em `/mpdestinos` — a cada MP nova.
+     Na primeira vez que sobe, ele só informa de qual MP partiu
 4. Instale as dependências: `npm install`
 
 ## 5. Testar

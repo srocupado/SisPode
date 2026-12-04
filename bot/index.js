@@ -4,7 +4,7 @@ const BOT_REV = 'f4ae9448a321e1e97364ff634b802bb7953d8e2f1cc9d3bf4d0ae7d51f8b649
 const crypto = require('crypto');
 const { Bot, InlineKeyboard, InputFile } = require('grammy');
 
-const { BOT_TOKEN, GRUPO_CHAT_ID, ADMIN_USER_ID, CRON_MINUTOS, TRANSCRIBE_GEMINI_KEY, SENHA_ACESSO, MONITOR_ATIVO, MONITOR_ENSAIO, ALLOWED_USER_IDS } = require('./src/config');
+const { BOT_TOKEN, GRUPO_CHAT_ID, ADMIN_USER_ID, CRON_MINUTOS, TRANSCRIBE_GEMINI_KEY, SENHA_ACESSO, MONITOR_ATIVO, MONITOR_ENSAIO, ALLOWED_USER_IDS, MP_MONITOR, DADOS_DIR } = require('./src/config');
 const { recuperarLacunasBot, textoLacunas, verificarPautaNova, resumoPauta, baixarPautaAtual, montarPautaFirebase, pautaJaExiste, gravarPauta, rotuloSituacao, rotuloPauta, ultimasPautas, pautaPorId, chavesComAnalise, contarAnalisesDaPauta, verificarJaImportada } = require('./src/pauta');
 const { getPerfil, setPerfil, removerChave, isAutorizado, autorizar, revogar, listarAutorizados } = require('./src/store');
 const { PROVEDORES, testarChave, transcreverAudio, listarModelos } = require('./src/ia');
@@ -40,6 +40,8 @@ const {
   conferirLegislaturaComApi, situacaoLeisAprovadas,
 } = require('./src/leisaprovadas');
 const { atualizarMapaTerritorial, ANOS_SUPORTADOS: ANOS_LABSMAPA } = require('./src/labsmapa');
+const mpLib = require('./src/mp');
+const { criarRotinaMP } = require('./src/mp-rotina');
 
 const bot = new Bot(BOT_TOKEN);
 
@@ -92,6 +94,9 @@ const TEXTO_AJUDA =
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
   '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
+  '/mp 1404 — nota técnica de MEDIDA PROVISÓRIA em Word, para revisar e editar: busco o texto no Planalto, calculo os prazos (emendas, sobrestamento, eficácia) e redijo a nota na sua chave. Vai só para você, no privado, com a mensagem pronta para o grupo dos deputados. Aceita também /mp 1404/2026\n' +
+  '(MP nova: confiro o Planalto de tempos em tempos e aviso o administrador e quem ele marcar em /mpdestinos, com os prazos; a nota dessas sai quando o administrador pede no botão do aviso)\n' +
+  '/mpdestinos — (admin) escolhe, por botões, quais usuários autorizados (e o grupo) recebem os avisos e as notas de MP\n' +
   '/backups — (admin) backups locais de pautas e análises; restaura o que faltar\n' +
   '/documentos PL 1234/2026 — lista documentos da tramitação que NÃO entraram na nota\n' +
   '/baixar PL 1234/2026 — envia os PDFs (usados na nota + adicionais) para você baixar\n' +
@@ -450,6 +455,127 @@ bot.command('usuarios', async ctx => {
   return ctx.reply(
     (linhas.length ? `Autorizados (dinâmicos):\n${linhas.join('\n')}` : 'Nenhum autorizado dinâmico ainda.') +
     '\n\nPara remover: /revogar <id>. IDs fixos do .env não aparecem aqui.');
+});
+
+// ---------- Medidas Provisórias: /mp, /mpdestinos e o monitor ----------
+// Portado do bot Concierge (dez/2026). A nota sai em WORD (é revisada e
+// alterada pela assessoria). Regras de quem recebe o quê: src/mp-rotina.js.
+const rotinaMP = criarRotinaMP({
+  dir: DADOS_DIR, api: bot.api, adminId: ADMIN_USER_ID, grupoId: GRUPO_CHAT_ID,
+  idsAutorizados: () => idsAutorizados(),
+  nomeDe: id => getPerfil(id)?.nome || listarAutorizados()[String(id)]?.nome || '',
+  perfilDe: getPerfil,
+  arquivo: (buf, nome) => new InputFile(buf, nome),
+  log: m => console.log(m),
+});
+
+const FASES_MP = {
+  pesquisa: '🔎 Pesquisando o contexto da MP na internet…',
+  redacao: '✍️ Redigindo a nota técnica… (leva alguns minutos)',
+  classica: '✍️ A nota com os quadros não saiu; refazendo em texto corrido…',
+};
+// Atualiza a mensagem de andamento; falha aqui (mensagem apagada, limite do Telegram) não pode derrubar a nota.
+const andamentoMP = (chatId, msgId) => fase =>
+  bot.api.editMessageText(chatId, msgId, FASES_MP[fase] || '✍️ Trabalhando na nota…').catch(() => {});
+
+const mpEmCurso = new Set();   // userId com nota sob demanda em andamento
+
+async function notaDeMPsobDemanda(ctx, pedido, perfil) {
+  const chat = String(ctx.chat.id);
+  const anoHoje = +mpLib.hojeBrasilia().slice(0, 4);
+  const anos = pedido.ano ? [pedido.ano] : [anoHoje, anoHoje - 1];
+  const rotulo = `MP nº ${mpLib.numFmt(pedido.numero)}${pedido.ano ? '/' + pedido.ano : ''}`;
+  let mp;
+  try { mp = await mpLib.buscarMPnosAnos(pedido.numero, anos); }
+  catch (e) { return ctx.reply(`Não consegui ler a ${rotulo} no site do Planalto agora (${e.message}). Tente de novo em instantes.`); }
+  if (!mp) {
+    return ctx.reply(`Não achei a ${rotulo} no site do Planalto (procurei em ${anos.join(' e ')}). ` +
+      'Confira o número; se for de outro ano, diga qual: /mp 1234/2024.');
+  }
+  await ctx.reply(mpLib.cardMP(mp), { parse_mode: 'HTML', link_preview_options: { is_disabled: true } });
+  const aviso = await ctx.reply('✍️ Vou redigir a nota técnica na sua chave de IA. Leva alguns minutos; mando o Word aqui quando terminar.');
+  const prod = await rotinaMP.produzir(mp, perfil, { onFase: andamentoMP(chat, aviso.message_id) });
+  const r = await rotinaMP.entregar(mp, prod, [chat]);
+  await bot.api.deleteMessage(chat, aviso.message_id).catch(() => {});
+  if (r.falhas.length) throw new Error(`o envio do arquivo falhou (${r.falhas[0].erro})`);
+  console.log(`[mp] nota da MP ${mp.numero}/${mp.ano} (${prod.formato || 'sem análise'}) entregue a pedido de ${ctx.from.id}`);
+}
+
+bot.command('mp', async ctx => {
+  if (ctx.chat.type !== 'private') {
+    return ctx.reply('A nota de MP vai só para quem pede: me chame no privado e envie /mp <número>.');
+  }
+  const pedido = mpLib.lerPedido(ctx.match);
+  if (!pedido) {
+    const ult = rotinaMP.ultimas(5).map(m => `• MP nº ${mpLib.numFmt(m.numero)}/${m.ano} — DOU de ${mpLib.br(m.dataPublicacao)}`);
+    return ctx.reply('Uso: /mp <número> — ex.: /mp 1404 (ou /mp 1404/2026).\n' +
+      'Busco o texto no Planalto, calculo os prazos e redijo a nota técnica em Word, na sua chave de IA.' +
+      (ult.length ? `\n\nÚltimas MPs que conheço:\n${ult.join('\n')}` : ''));
+  }
+  const perfil = getPerfil(ctx.from.id);
+  if (!perfil?.apiKey) return ctx.reply('A nota de MP sai na sua chave de IA — configure com /config (aqui no privado).');
+  const uid = String(ctx.from.id);
+  if (mpEmCurso.has(uid)) return ctx.reply('Já estou redigindo uma nota de MP para você. Aguarde ela chegar para pedir outra.');
+  mpEmCurso.add(uid);
+  // Em segundo plano: a redação leva minutos e o bot segue atendendo.
+  notaDeMPsobDemanda(ctx, pedido, perfil)
+    .catch(e => {
+      console.error('/mp falhou:', e);
+      return ctx.reply(`Não consegui concluir a nota da MP: ${e.message}`).catch(() => {});
+    })
+    .finally(() => mpEmCurso.delete(uid));
+});
+
+// Botão "Gerar nota técnica" do aviso de MP nova — só o administrador: sai na
+// chave dele e vai para ele e para a lista do /mpdestinos.
+bot.callbackQuery(/^mpn:(\d+):(\d{4})$/, async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) {
+    return ctx.answerCallbackQuery({ text: 'Só o administrador gera a nota para a lista. Para você: /mp <número>.', show_alert: true });
+  }
+  const [, numero, ano] = ctx.match;
+  await ctx.answerCallbackQuery({ text: 'Gerando a nota…' });
+  const n = rotinaMP.destinatarios().length;
+  const rotulo = `MP nº ${mpLib.numFmt(numero)}/${ano}`;
+  const aviso = await ctx.reply(`✍️ Vou redigir a nota técnica da ${rotulo} na sua chave de IA. Leva alguns minutos; ` +
+    `o Word vai para ${n === 1 ? 'você' : `você e mais ${n - 1} destinatário(s) do /mpdestinos`}.`);
+  const fim = texto => bot.api.editMessageText(aviso.chat.id, aviso.message_id, texto).catch(() => {});
+  rotinaMP.notaParaLista(numero, +ano, { onFase: andamentoMP(aviso.chat.id, aviso.message_id) })
+    .then(r => fim(r.ok
+      ? `✅ Nota da ${rotulo} entregue a ${r.entregues} destinatário(s).`
+      : `⚠️ ${r.motivo}`))
+    .catch(e => { console.error('nota de MP (botão) falhou:', e); return fim(`⚠️ Não consegui concluir a nota da ${rotulo}: ${e.message}`); });
+});
+
+function tecladoMPDestinos(p) {
+  const kb = new InlineKeyboard();
+  for (const linha of p.botoes) { for (const b of linha) kb.text(b.texto, b.dado); kb.row(); }
+  return kb;
+}
+
+bot.command('mpdestinos', async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return;
+  if (ctx.chat.type !== 'private') return ctx.reply('A lista de destinatários é gerida no privado: envie /mpdestinos lá.');
+  const p = rotinaMP.painel();
+  return ctx.reply(p.texto, { reply_markup: tecladoMPDestinos(p) });
+});
+
+bot.callbackQuery(/^mpd:(u|g|x)(?::(-?\d+))?$/, async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return ctx.answerCallbackQuery({ text: 'Só o administrador escolhe os destinatários.', show_alert: true });
+  const [, acao, id] = ctx.match;
+  if (acao === 'x') {
+    await ctx.answerCallbackQuery();
+    const ids = rotinaMP.destinatarios();
+    return ctx.editMessageText(`📬 Destinatários das MPs: você${ids.length > 1 ? ` e mais ${ids.length - 1}` : ''}. Para mudar: /mpdestinos.`).catch(() => {});
+  }
+  let texto;
+  if (acao === 'g') texto = rotinaMP.alternarGrupo() ? 'Grupo marcado.' : 'Grupo desmarcado.';
+  else {
+    const r = rotinaMP.alternar(id);
+    texto = r === null ? 'Esse usuário não está mais autorizado no bot.' : (r ? 'Marcado.' : 'Desmarcado.');
+  }
+  await ctx.answerCallbackQuery({ text: texto });
+  const p = rotinaMP.painel();
+  return ctx.editMessageText(p.texto, { reply_markup: tecladoMPDestinos(p) }).catch(() => {});
 });
 
 // ---------- FASE 1: /pauta ----------
@@ -2287,6 +2413,18 @@ async function tickCron() {
 setInterval(tickCron, CRON_MINUTOS * 60 * 1000);
 tickCron(); // primeira checagem ao subir
 
+// ---------- Monitor de Medidas Provisórias: sonda no Planalto ----------
+// rotinaMP.tick() não levanta: falha vira registro e, se durar, aviso ao admin.
+if (MP_MONITOR) {
+  const tickMP = () => rotinaMP.tick()
+    .then(r => { if (r.novas && r.novas.length) console.log(`mp: ${r.novas.length} MP(s) nova(s) avisada(s): ${r.novas.join(', ')}`); })
+    .catch(e => console.warn('monitor de MP falhou:', e.message));
+  setInterval(tickMP, CRON_MINUTOS * 60 * 1000);
+  setTimeout(tickMP, 20000);   // primeira conferência logo depois de subir
+} else {
+  console.log('Monitor de Medidas Provisórias desligado (MP_MONITOR=0); o /mp <número> segue disponível.');
+}
+
 // ---------- Backup automático: na subida + a cada 6h ----------
 async function tickBackup() {
   try {
@@ -2537,6 +2675,7 @@ const MENU_COMANDOS = [
   { command: 'agregar',        description: 'Incluir documentos na conversa da IA' },
   { command: 'limpar',         description: 'Zerar a conversa com a IA' },
   { command: 'config',         description: 'Configurar sua chave de IA (privado)' },
+  { command: 'mp',             description: 'Nota técnica de Medida Provisória em Word (ex.: /mp 1404)' },
   { command: 'ajuda',          description: 'Todos os comandos, com detalhes' },
 ];
 
@@ -2548,6 +2687,7 @@ const MENU_REVISOR = [...MENU_COMANDOS, MENU_REVISAR];
 const MENU_ADMIN = [...MENU_COMANDOS, MENU_REVISAR,
   { command: 'monitor', description: 'Status/liga-desliga do monitor de sessão' },
   { command: 'auto', description: 'Modo automático: pauta, notas e PDF na convocação (on|off)' },
+  { command: 'mpdestinos', description: 'Quem recebe os avisos e as notas de Medida Provisória' },
   { command: 'update', description: 'Atualizar o bot pelo GitHub (main) e reiniciar' }];
 
 // Define o menu do "/" no privado de UM usuário conforme o papel dele. Escopo
