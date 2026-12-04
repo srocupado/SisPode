@@ -725,7 +725,7 @@ Fonte primária: as **APIs públicas do app Infoleg** (cosev / ws-plenario), des
 
 **Relatório das votações nominais (PDF)**
 - Encerrada a Ordem do Dia, o bot **pergunta ao administrador**, no privado, se gera o relatório; com o sim, o PDF vai ao grupo do Plenário (no modo ensaio, ao próprio administrador). Sessão sem votação nominal não gera pergunta. O **resumo em texto** da sessão continua saindo sozinho
-- **Um PDF único**, só com dados e só do Podemos: uma página por votação nominal — o **mesmo print** que o bot manda no grupo (`imagem-svg.js`), para manter a identidade — e, ao final, o **resumo da bancada em relação ao Governo**: alinhamento (votos iguais à orientação do Governo sobre os votos dados), em quantas votações a maioria da bancada ficou com o Governo, coesão (votos na posição majoritária da bancada) e presença; mais as tabelas **por votação** e **por deputado** (o voto em cada uma, com o Governo, em outra posição, alinhamento e ausências)
+- **Só o relatório**, com dados e só do Podemos, na identidade do print do bot: os indicadores da **bancada em relação ao Governo** — alinhamento (votos iguais à orientação do Governo sobre os votos dados), em quantas votações a maioria da bancada ficou com o Governo, coesão (votos na posição majoritária da bancada) e presença —, o quadro **por votação** (placar do Plenário, orientação do Governo, votos da bancada e os três percentuais) e a **relação nominal**: uma coluna por votação com o voto de cada deputado, quantas com o Governo, em outra posição, alinhamento e ausências. Os prints de cada votação não entram: já vão ao grupo na hora
 - **Sem consulta nova**: tudo sai do que o monitor grava a cada nominal encerrada (`/bot/monitor_sessao/{evento}/prints`). Votação em que o Governo "liberou" ou não orientou fica fora da conta de alinhamento; Art. 17 e ausentes não contam como voto (`bot/src/relatorio-votacoes.js`, `testes/bot-relatorio-votacoes.test.js`)
 
 **Administração**
@@ -987,7 +987,7 @@ sispode/
         ├── destaques.js            # Destaques (DTQ) para o monitor
         ├── autoupdate.js           # /update: baixa e valida os arquivos do main
         ├── leisaprovadas.js        # /leisaprovadas: coleta o relatório de Leis aprovadas (item 3.5)
-        ├── relatorio-votacoes.js   # PDF das votações nominais da sessão (print por votação + resumo Podemos × Governo)
+        ├── relatorio-votacoes.js   # PDF das votações nominais da sessão (resumo Podemos × Governo + relação nominal)
         ├── mp.js                   # MP: leitura no Planalto, prazos (com recesso), sonda de MP nova, textos do aviso
         ├── mp-prompt.js            # MP: prompt e esquema da nota (o mesmo texto do bot Concierge)
         ├── mp-nota.js              # MP: redação pela IA (3 provedores), rede para o formato clássico

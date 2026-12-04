@@ -94,7 +94,7 @@ const TEXTO_AJUDA =
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
-  '(relatório das votações nominais: encerrada a Ordem do Dia, pergunto ao administrador se gero o PDF — o voto do Podemos em cada nominal e o resumo da bancada em relação ao Governo — e, com o sim, posto no grupo)\n' +
+  '(relatório das votações nominais: encerrada a Ordem do Dia, pergunto ao administrador se gero o PDF — como votou a bancada do Podemos em relação ao Governo e a relação nominal de cada votação — e, com o sim, posto no grupo)\n' +
   '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
   '/mp 1404 — nota técnica de MEDIDA PROVISÓRIA em Word, para revisar e editar: busco o texto no Planalto, calculo os prazos (emendas, sobrestamento, eficácia) e redijo a nota na sua chave. Vai só para você, no privado, com a mensagem pronta para o grupo dos deputados. Aceita também /mp 1404/2026\n' +
   '(MP nova: confiro o Planalto de tempos em tempos e aviso o administrador e quem ele marcar em /mpdestinos, com os prazos; a nota dessas sai quando o administrador pede no botão do aviso)\n' +
@@ -593,7 +593,7 @@ async function oferecerRelatorioVotacoes(eventoId, dataISO) {
   const kb = new InlineKeyboard().text('📊 Gerar e postar', `relv:s:${eventoId}`).text('Não', `relv:n:${eventoId}`);
   await bot.api.sendMessage(ADMIN_USER_ID,
     `📊 Encerrada a Ordem do Dia de ${dia}, com ${n} ${n === 1 ? 'votação nominal' : 'votações nominais'}.\n\n` +
-    'Gero o relatório em PDF (o voto do Podemos em cada votação e o resumo da bancada em relação ao Governo) ' +
+    'Gero o relatório em PDF (como votou a bancada do Podemos em relação ao Governo e a relação nominal de cada votação) ' +
     `e posto ${MONITOR_ENSAIO || !GRUPO_CHAT_ID ? 'aqui, no seu privado (o monitor está em modo ensaio)' : 'no grupo do Plenário'}?`,
     { reply_markup: kb });
 }
@@ -620,7 +620,7 @@ bot.callbackQuery(/^relv:(s|n):(\d+)$/, async ctx => {
     const n = quantasVotacoes(sessao);
     const dia = String(sessao.dataISO || '').split('-').reverse().join('/');
     await bot.api.sendDocument(destino, new InputFile(pdf, nomeRelatorioVotacoes(sessao)), {
-      caption: `📊 Votações nominais de ${dia} — o voto do Podemos em ${n === 1 ? 'uma votação' : `${n} votações`} e o resumo da bancada em relação ao Governo.` });
+      caption: `📊 Votações nominais de ${dia} — como votou a bancada do Podemos em relação ao Governo e a relação nominal ${n === 1 ? 'da votação' : `das ${n} votações`}.` });
     await fim(`✅ Relatório das votações nominais de ${dia} postado ${String(destino) === String(ADMIN_USER_ID) ? 'no seu privado' : 'no grupo'} (${n} ${n === 1 ? 'votação' : 'votações'}).`);
     console.log(`[relatório] votações nominais da sessão ${eventoId} (${n}) enviadas a ${destino}`);
   } catch (e) {

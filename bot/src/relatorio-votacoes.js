@@ -3,10 +3,12 @@
 // Relatório das votações nominais da sessão, em PDF — pedido de 04/12/2026.
 //
 // Encerrada a Ordem do Dia, o bot pergunta ao administrador se gera o
-// relatório; com o sim, o PDF vai ao grupo do Plenário. Um PDF único: uma
-// página por votação nominal — o MESMO print que o bot manda no grupo
-// (imagem-svg.js), para manter a identidade — e, ao final, o resumo da sessão
-// para a Liderança: a bancada do Podemos em relação ao Governo.
+// relatório; com o sim, o PDF vai ao grupo do Plenário. É o resumo da sessão
+// para a Liderança: como votou a bancada do Podemos em relação ao Governo
+// (indicadores e uma linha por votação) e a relação nominal — o voto de cada
+// deputado em cada votação. Na identidade do print do bot (imagem-svg.js).
+// A 1ª versão trazia também uma página com o print de cada votação; a pedido,
+// ficou só o relatório (os prints já vão ao grupo na hora de cada votação).
 //
 // Só DADOS, sem texto de análise. Tudo sai do que o monitor já grava a cada
 // nominal encerrada (/bot/monitor_sessao/{evento}/prints): placar geral, voto
@@ -22,7 +24,7 @@
 //    referência da legenda do print: a maioria da bancada, não a orientação);
 //  · presença = votantes ÷ bancada.
 
-const { svgVotacao, votoClass } = require('./imagem-svg');
+const { votoClass } = require('./imagem-svg');
 
 const EFETIVAS = ['sim', 'nao', 'abstencao', 'obstrucao'];
 const ROTULO = { sim: 'Sim', nao: 'Não', abstencao: 'Abstenção', obstrucao: 'Obstrução', art17: 'Art. 17', ausente: 'Ausente' };
@@ -130,8 +132,6 @@ const CSS = `
   .topo { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid ${COR.divisor}; padding-bottom: 2.2mm; margin-bottom: 4mm; }
   .topo b { font-size: 9pt; letter-spacing: 1.6px; color: ${COR.tealClaro}; text-transform: uppercase; }
   .topo span { font-size: 8pt; color: ${COR.dim}; }
-  .print { flex: 1; display: flex; align-items: flex-start; justify-content: center; min-height: 0; }
-  .print svg { width: 100%; height: 100%; max-height: 268mm; display: block; }
   h1 { font-size: 16pt; margin: 0 0 1mm; color: ${COR.texto}; }
   .sub { font-size: 9pt; color: ${COR.dim}; margin: 0 0 5mm; }
   h2 { font-size: 8.5pt; letter-spacing: 1.6px; text-transform: uppercase; color: ${COR.tealClaro}; margin: 6mm 0 2.5mm;
@@ -152,9 +152,11 @@ const CSS = `
   td { padding: 1.9mm 2.4mm; border-bottom: 1px solid ${COR.borda}; vertical-align: top; }
   table.dep td { padding: 1.45mm 2.4mm; }
   table.dep td:first-child { white-space: nowrap; }
-  table.dep td:nth-child(2).junto { white-space: nowrap; }
-  table.vot th:nth-child(2), table.vot td:nth-child(2) { width: 52%; }
-  table.vot td.n, table.vot td.c { width: 1%; }
+  table.dep td.v, table.dep th.v { text-align: center; padding-left: .5mm; padding-right: .5mm; width: 7mm; }
+  table.dep td.v .pil { margin: 0; }
+  table.dep.cheio td.v, table.dep.cheio th.v { width: 4.6mm; padding-left: .2mm; padding-right: .2mm; }
+  table.dep.cheio .pil { min-width: 4mm; font-size: 6pt; padding: .3mm .4mm; }
+  table.vot { table-layout: fixed; }
   th { white-space: nowrap; }
   tr:last-child td { border-bottom: 0; }
   tr { break-inside: avoid; page-break-inside: avoid; }
@@ -201,16 +203,16 @@ function paginaDoResumo(m, { dataISO, tipo, sigla }) {
   const porVotacao = m.linhas.map(l => `<tr>
     <td class="n dim">${l.n}</td>
     <td>${esc(l.descricao)}${l.hora ? ` <span class="dim">· ${esc(l.hora)}</span>` : ''}</td>
+    <td class="c"><span class="sim">${l.global.sim ?? 0}</span> <span class="dim">×</span> <span class="nao">${l.global.nao ?? 0}</span></td>
     <td class="c ${l.gov || 'dim'}">${esc(l.orientGoverno || '—')}</td>
-    <td class="n sim">${l.cont.sim}</td><td class="n nao">${l.cont.nao}</td>
-    <td class="n abstencao">${l.cont.abstencao + l.cont.obstrucao}</td><td class="n ausente">${l.cont.ausente}</td>
+    <td class="c"><span class="sim">${l.cont.sim}</span> <span class="dim">·</span> <span class="nao">${l.cont.nao}</span> <span class="dim">·</span> <span class="abstencao">${l.cont.abstencao + l.cont.obstrucao}</span> <span class="dim">·</span> <span class="ausente">${l.cont.ausente}</span></td>
     <td class="n"><b>${pctTxt(l.alinhamento)}</b></td><td class="n">${pctTxt(l.coesao)}</td><td class="n">${pctTxt(l.presenca)}</td>
   </tr>`).join('');
 
   const temOrient = t.comOrientacao > 0;
   const porDeputado = m.deputados.map(d => `<tr>
     <td>${esc(d.nome)} <span class="dim">(${esc(d.uf || '?')})</span></td>
-    <td${m.linhas.length <= 14 ? ' class="junto"' : ''}>${d.votos.map(c => `<span class="pil ${c}">${SIGLA_VOTO[c]}</span>`).join('')}</td>
+    ${d.votos.map(c => `<td class="v"><span class="pil ${c}">${SIGLA_VOTO[c]}</span></td>`).join('')}
     <td class="n">${d.votou}/${m.linhas.length}</td>
     ${temOrient ? `<td class="n sim">${d.com}</td><td class="n nao">${d.contra}</td><td class="n"><b>${pctTxt(d.alinhamento)}</b></td>` : ''}
     <td class="n ausente">${d.ausencias || ''}</td>
@@ -222,22 +224,24 @@ function paginaDoResumo(m, { dataISO, tipo, sigla }) {
     <p class="sub">${t.votacoes} votação(ões) nominal(is) na sessão de ${esc(brData(dataISO))} · ${t.comOrientacao} com orientação do Governo</p>
     <div class="cartoes">${cartoes}</div>
     ${alinhaBarra}
-    <h2>Por votação</h2>
-    <table class="vot"><thead><tr><th class="n">#</th><th>Votação</th><th class="c">Governo</th><th class="n">Sim</th><th class="n">Não</th><th class="n">Abst.</th><th class="n">Aus.</th>
+    <h2>Por votação · a bancada do Podemos</h2>
+    <table class="vot"><colgroup><col style="width:6mm"><col><col style="width:21mm"><col style="width:15mm"><col style="width:28mm"><col style="width:21mm"><col style="width:16mm"><col style="width:19mm"></colgroup>
+      <thead><tr><th class="n">#</th><th>Votação</th><th class="c">Plenário</th><th class="c">Governo</th><th class="c">Podemos</th>
       <th class="n">Com o Gov.</th><th class="n">Coesão</th><th class="n">Presença</th></tr></thead><tbody>${porVotacao}</tbody></table>
     <p class="notas">
-      <b>Alinhamento ao Governo</b>: votos iguais à orientação do Governo sobre os votos dados (Sim, Não, Abstenção e Obstrução), só nas votações em que o Governo orientou Sim, Não ou Obstrução — "Liberado" e votação sem orientação não entram.
+      <b>Plenário</b>: Sim × Não da Casa. <b>Podemos</b>: Sim · Não · Abstenção/Obstrução · Ausentes da bancada.
+      <b>Alinhamento ao Governo</b> ("Com o Gov."): votos iguais à orientação do Governo sobre os votos dados (Sim, Não, Abstenção e Obstrução), só nas votações em que o Governo orientou Sim, Não ou Obstrução — "Liberado" e votação sem orientação não entram.
       <b>Coesão</b>: votos na posição majoritária da própria bancada sobre os votos dados. <b>Presença</b>: quem votou sobre a bancada; Art. 17 fica fora das contas.
       Fonte: painel de votação nominal da Câmara dos Deputados, como registrado pelo bot no encerramento de cada votação.
     </p>
   </section>
   <section class="pg livre">
-    <div class="topo"><b>Resumo da sessão · ${esc(sigla)} × Governo</b><span>${esc(tipo || 'Sessão')} · ${esc(brData(dataISO))} · por deputado</span></div>
-    <h2 style="margin-top:0">Por deputado</h2>
-    <table class="dep"><thead><tr><th>Deputado</th><th>Votos, na ordem</th><th class="n">Votou</th>
+    <div class="topo"><b>Resumo da sessão · ${esc(sigla)} × Governo</b><span>${esc(tipo || 'Sessão')} · ${esc(brData(dataISO))} · relação nominal</span></div>
+    <h2 style="margin-top:0">Relação nominal · o voto de cada deputado</h2>
+    <table class="dep${m.linhas.length > 14 ? ' cheio' : ''}"><thead><tr><th>Deputado</th>${m.linhas.map(l => `<th class="v">${l.n}</th>`).join('')}<th class="n">Votou</th>
       ${temOrient ? '<th class="n">Com o Gov.</th><th class="n">Outra pos.</th><th class="n">Alinh.</th>' : ''}<th class="n">Ausências</th></tr></thead><tbody>${porDeputado}</tbody></table>
     <p class="notas">
-      <b>Como ler.</b> Votos em cada votação, na ordem da sessão: <span class="pil sim">S</span>Sim <span class="pil nao">N</span>Não
+      <b>Como ler.</b> As colunas numeradas são as votações, na ordem do quadro "Por votação": <span class="pil sim">S</span>Sim <span class="pil nao">N</span>Não
       <span class="pil abstencao">Ab</span>Abstenção <span class="pil obstrucao">Ob</span>Obstrução <span class="pil art17">17</span>Art. 17 <span class="pil ausente">–</span>Ausente.
       Deputados ordenados pelo alinhamento ao Governo (do maior para o menor); quem não votou em nenhuma votação com orientação fica ao final.
     </p>
@@ -254,13 +258,9 @@ function htmlRelatorio(sessao, { sigla = 'Podemos' } = {}) {
   if (!votacoes.length) return null;
   const dataISO = sessao.dataISO || votacoes[0].placar.data || '';
   const tipo = sessao.tipo || '';
-  const paginas = votacoes.map((v, k) => `<section class="pg">
-    <div class="topo"><b>Votações nominais · ${esc(sigla)}</b><span>${esc(tipo || 'Sessão')} · ${esc(brData(dataISO))} · votação ${k + 1} de ${votacoes.length}</span></div>
-    <div class="print">${svgVotacao(v.placar).svg.replace(/^<svg /, '<svg preserveAspectRatio="xMidYMin meet" ').replace(/ width="\d+" height="\d+"/, '')}</div>
-  </section>`).join('');
   const m = metricas(votacoes);
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Votações nominais — ${esc(brData(dataISO))}</title><style>${CSS}</style></head><body>` +
-    paginas + paginaDoResumo(m, { dataISO, tipo, sigla }) + '</body></html>';
+    paginaDoResumo(m, { dataISO, tipo, sigla }) + '</body></html>';
 }
 
 /** O PDF do relatório (Buffer), ou null se a sessão não tem nominal registrada. */

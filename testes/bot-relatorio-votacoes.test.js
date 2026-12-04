@@ -2,8 +2,9 @@
 // Bot: relatório em PDF das votações nominais, ao fim da Ordem do Dia (bot/src/relatorio-votacoes.js).
 //
 // Pedido de 04/12/2026: encerrada a Ordem do Dia, o bot pergunta ao administrador se gera o relatório; com o
-// sim, posta no grupo do Plenário um PDF único — uma página por votação nominal, com o mesmo print que o bot já
-// manda (só o Podemos, só dados), e ao final o resumo da bancada em relação ao Governo. O resumo em texto da
+// sim, posta no grupo do Plenário um PDF só com o relatório final (só o Podemos, só dados): como votou a bancada
+// em relação ao Governo, uma linha por votação e a relação nominal — o voto de cada deputado em cada votação.
+// (A 1ª versão trazia também o print de cada votação; a pedido, ficou só o relatório.) O resumo em texto da
 // sessão continua saindo sozinho.
 //
 // Fixture: testes/fixtures/relatorio-votacoes/sessao-85631.json — o que o monitor gravou na sessão de 03/12/2026
@@ -57,13 +58,16 @@ ok(R.metricas(R.ordenarPrints(emp.prints)).linhas[0].maioria === null && R.metri
 
 console.log('\n== 3. o documento ==');
 const html = R.htmlRelatorio(SESSAO), tx = texto(html);
-ok((html.match(/<section class="pg/g) || []).length === 4 && (html.match(/<svg /g) || []).length === 2, 'uma página para cada votação (o print do bot) + duas do resumo');
-ok(html.indexOf('Votação do PL 4675/2025') < html.indexOf('Subemenda ao PL 4675/2025') && html.indexOf('Subemenda ao PL 4675/2025') < html.indexOf('A bancada do Podemos em relação ao Governo'),
-  'as votações na ordem da sessão e o resumo ao final');
-ok(/votação 1 de 2/.test(tx) && /votação 2 de 2/.test(tx) && /Sessão Deliberativa · 03\/12\/2026/.test(tx), 'cada página identifica a sessão e a votação');
+ok((html.match(/<section class="pg/g) || []).length === 2 && !html.includes('<svg'), 'só o relatório: uma página de resumo e uma com a relação nominal — sem as páginas de print');
+ok(html.indexOf('A bancada do Podemos em relação ao Governo') < html.indexOf('Votação do PL 4675/2025') && html.indexOf('Votação do PL 4675/2025') < html.indexOf('Subemenda ao PL 4675/2025') &&
+   html.indexOf('Subemenda ao PL 4675/2025') < html.indexOf('Relação nominal'), 'indicadores, depois as votações na ordem da sessão, depois a relação nominal');
+ok(/Sessão Deliberativa · 03\/12\/2026/.test(tx) && /1 Votação do PL 4675\/2025 · 16:19 166 × 277 Não 14 · 12 · 0 · 2 46% 54% 93%/.test(tx) && /2 Votação da Subemenda ao PL 4675\/2025 · 16:59 311 × 160 Sim 16 · 10 · 1 · 1 59% 59% 96%/.test(tx),
+  'por votação: o placar do Plenário, a orientação do Governo, os votos da bancada e os três percentuais');
+ok(/Deputado 1 2 Votou Com o Gov\. Outra pos\. Alinh\. Ausências/.test(tx) && /Bruno Ganem \(SP\) N S 2\/2 2 0 100%/.test(tx) && /Antonio Carlos R\. \(SP\) N Ab 2\/2 1 1 50%/.test(tx) && /Renata Abreu \(SP\) – – 0\/2 0 0 — 2/.test(tx),
+  'relação nominal: uma coluna por votação (numeradas como no quadro), com o voto de cada deputado');
 ok(/53% Alinhamento ao Governo/.test(tx) && /1 de 2 Maioria da bancada com o Governo/.test(tx) && /57% Coesão da bancada/.test(tx) && /95% Presença nas votações/.test(tx), 'os quatro indicadores do resumo');
-ok(/Por votação/.test(tx) && /Por deputado/.test(tx) && /Bruno Ganem \(SP\)/.test(tx) && /Renata Abreu \(SP\)/.test(tx) && /Como ler/.test(tx) && /"Liberado" e votação sem orientação não entram/.test(tx),
-  'tabelas por votação e por deputado, com a legenda e a explicação das contas');
+ok(/Por votação/.test(tx) && /Relação nominal · o voto de cada deputado/.test(tx) && /Bruno Ganem \(SP\)/.test(tx) && /Renata Abreu \(SP\)/.test(tx) && /Como ler/.test(tx) && /"Liberado" e votação sem orientação não entram/.test(tx),
+  'os dois quadros, com a legenda e a explicação das contas');
 ok(!/consultor|leitura do/i.test(tx) && !/PSD|MDB|Republicanos/.test(tx), 'só dados e só o Podemos: sem texto de análise e sem outros partidos');
 ok(html.includes('#0c1619') && html.includes('LIDERANÇA DO PODEMOS'), 'a identidade do print (fundo escuro, assinatura da Liderança)');
 ok(R.htmlRelatorio({ dataISO: '2026-12-04', prints: {} }) === null && R.htmlRelatorio(null) === null && R.quantasVotacoes({}) === 0 &&
