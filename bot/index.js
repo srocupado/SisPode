@@ -93,7 +93,6 @@ const TEXTO_AJUDA =
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
-  '/espiao — (admin) espião do Plenário: estado bruto dos sinais no privado do administrador, para calibração (/espiao on|off; vale sem reiniciar)\n' +
   '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
   '/mp 1404 — nota técnica de MEDIDA PROVISÓRIA em Word, para revisar e editar: busco o texto no Planalto, calculo os prazos (emendas, sobrestamento, eficácia) e redijo a nota na sua chave. Vai só para você, no privado, com a mensagem pronta para o grupo dos deputados. Aceita também /mp 1404/2026\n' +
   '(MP nova: confiro o Planalto de tempos em tempos e aviso o administrador e quem ele marcar em /mpdestinos, com os prazos; a nota dessas sai quando o administrador pede no botão do aviso)\n' +
@@ -1487,24 +1486,6 @@ bot.command('monitor', async ctx => {
       : 'Nenhuma sessão em andamento.'));
 });
 
-// ---------- Espião do Plenário: /espiao [on|off] (ver src/cosevespiao.js) ----------
-// Fica AQUI, antes do bot.on('message:text'): comando registrado depois dele
-// nunca é alcançado — o texto cai na conversa com a IA, que respondeu ao
-// /espiao off como se tivesse desligado algo (04/12/2026).
-bot.command('espiao', async ctx => {
-  if (String(ctx.from.id) !== ADMIN_USER_ID) return;
-  const arg = String(ctx.match || '').trim().toLowerCase();
-  if (arg === 'on' || arg === 'off') {
-    try { controleEspiao.definir(arg === 'on'); }
-    catch (e) { return ctx.reply(`Não consegui gravar a escolha (${e.message}). O espião ficou ${controleEspiao.ligado() ? 'ligado' : 'desligado'}.`); }
-    return ctx.reply(arg === 'on'
-      ? '🕵️ Espião do Plenário LIGADO: mando no seu privado cada mudança de estado e os dados crus. /espiao off desliga.'
-      : '🕵️ Espião do Plenário DESLIGADO. As mensagens do grupo não mudam (são do monitor de sessão).');
-  }
-  return ctx.reply(`🕵️ Espião do Plenário: ${controleEspiao.ligado() ? '🟢 ligado' : '🔴 desligado'}.
-Uso: /espiao on | /espiao off`);
-});
-
 // ---------- Modo automático: /auto [on|off] (ver src/auto.js) ----------
 bot.command('auto', async ctx => {
   const arg = String(ctx.match || '').trim().toLowerCase();
@@ -2647,23 +2628,19 @@ if (MONITOR_ATIVO) {
 // cru dos endpoints públicos cosev/ws-plenario. Serve para vermos a forma exata
 // dos dados e calibrar os gatilhos do monitor. Mudanças de estado vão ao GRUPO
 // (produção) e ao admin; os dumps de JSON cru vão só ao admin. Sem heartbeat.
-// Liga e desliga com /espiao on|off (admin), sem reiniciar; a escolha fica
-// gravada. Sem escolha gravada, vale o BOT_COSEV_ESPIAO=1 do .env.
-const { iniciarEspiaoCosev, criarControleEspiao } = require('./src/cosevespiao');
-const controleEspiao = criarControleEspiao({
-  dir: DADOS_DIR,
-  padrao: process.env.BOT_COSEV_ESPIAO === '1',
-  iniciar: () => iniciarEspiaoCosev({
+// Liga com BOT_COSEV_ESPIAO=1 no .env.
+if (process.env.BOT_COSEV_ESPIAO === '1') {
+  const { iniciarEspiaoCosev } = require('./src/cosevespiao');
+  iniciarEspiaoCosev({
     api: bot.api,
     admin: ADMIN_USER_ID,
     grupo: null,   // espião fala SÓ no privado do admin (o grupo recebe do monitor)
     log: m => console.log(`[cosev-espião] ${m}`),
-  }),
-});
-console.log(controleEspiao.arrancar()
-  ? '[cosev-espião] ATIVO — só no privado do admin (mudanças + dumps crus). /espiao off desliga.'
-  : 'Espião cosev desligado (/espiao on liga).');
-
+  });
+  console.log('[cosev-espião] ATIVO — só no privado do admin (mudanças + dumps crus).');
+} else {
+  console.log('Espião cosev desativado (defina BOT_COSEV_ESPIAO=1 no .env para ligar).');
+}
 
 bot.catch(err => console.error('Erro no bot:', err));
 
@@ -2710,7 +2687,6 @@ const MENU_REVISOR = [...MENU_COMANDOS, MENU_REVISAR];
 const MENU_ADMIN = [...MENU_COMANDOS, MENU_REVISAR,
   { command: 'monitor', description: 'Status/liga-desliga do monitor de sessão' },
   { command: 'auto', description: 'Modo automático: pauta, notas e PDF na convocação (on|off)' },
-  { command: 'espiao', description: 'Espião do Plenário: sinais brutos no seu privado (on|off)' },
   { command: 'mpdestinos', description: 'Quem recebe os avisos e as notas de Medida Provisória' },
   { command: 'update', description: 'Atualizar o bot pelo GitHub (main) e reiniciar' }];
 

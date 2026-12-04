@@ -8,11 +8,7 @@
 // ADMIN; os DUMPS de JSON cru vão SÓ ao admin (diagnóstico — não polui o
 // grupo). Sem heartbeat. Nunca derruba o bot.
 //
-// Liga e desliga pelo comando /espiao on|off (admin), sem reiniciar o bot. Sem
-// escolha gravada, vale o BOT_COSEV_ESPIAO=1 do .env.
-
-const fs = require('fs');
-const path = require('path');
+// Ligar com BOT_COSEV_ESPIAO=1 no .env.
 
 const { statusPlenario, sessaoAtual, itensEmVotacao, PRESENCA, SESSAO, ITENS } = require('./plenariocosev');
 
@@ -39,8 +35,7 @@ function iniciarEspiaoCosev({ api, admin, grupo = null, log = console.log } = {}
 
   // Envia a um destino, tolerando falha. `mudou` (state changes) vai a admin +
   // grupo; `dump` (JSON cru) vai só ao admin.
-  let parado = false;   // depois de parar(), nem a volta que já estava em curso envia
-  const enviarA = (dest, txt) => dest && !parado
+  const enviarA = (dest, txt) => dest
     ? api.sendMessage(dest, txt.slice(0, 4000)).catch(e => log('[cosev-espião] envio falhou: ' + e.message))
     : Promise.resolve();
   const enviarMudanca = (txt) => Promise.all([...new Set([grupo, admin].filter(Boolean))].map(d => enviarA(d, txt)));
@@ -163,37 +158,7 @@ function iniciarEspiaoCosev({ api, admin, grupo = null, log = console.log } = {}
 
   const timer = setInterval(tick, INTERVALO_MS);
   tick();
-  return { parar() { parado = true; clearInterval(timer); } };
+  return { parar() { clearInterval(timer); } };
 }
 
-/**
- * Liga/desliga do espião (comando /espiao). A escolha fica gravada em
- * `dir`/espiao.json e vale nas próximas subidas do bot; sem escolha gravada,
- * vale `padrao` (o BOT_COSEV_ESPIAO do .env).
- * `iniciar()` sobe o espião e devolve { parar() }.
- */
-function criarControleEspiao({ dir, padrao = false, iniciar }) {
-  const arq = path.join(dir, 'espiao.json');
-  let espiao = null;
-  const gravado = () => {
-    try { const v = JSON.parse(fs.readFileSync(arq, 'utf8')).ligado; return typeof v === 'boolean' ? v : null; }
-    catch (_) { return null; }
-  };
-  const aplicar = ligado => {
-    if (ligado && !espiao) espiao = iniciar();
-    if (!ligado && espiao) { espiao.parar(); espiao = null; }
-  };
-  return {
-    ligado: () => !!espiao,
-    /** Na subida do bot: aplica a escolha gravada ou, sem ela, o padrão. */
-    arrancar() { const g = gravado(); aplicar(g === null ? !!padrao : g); return !!espiao; },
-    definir(ligado) {
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(arq, JSON.stringify({ ligado: !!ligado, em: new Date().toISOString() }, null, 2));
-      aplicar(!!ligado);
-      return !!espiao;
-    },
-  };
-}
-
-module.exports = { iniciarEspiaoCosev, criarControleEspiao };
+module.exports = { iniciarEspiaoCosev };
