@@ -897,6 +897,15 @@ async function tickEventos() {
 const ESCRIBA = 'https://escriba.camara.leg.br/escriba-servicosweb/json';
 const CHECAR_NOTAS_MS = 60e3;  // Escriba é pesado; poll leve (latência é da fonte)
 
+// Relatório em PDF das votações nominais: encerrada a Ordem do Dia, quem decide se ele sai é o administrador
+// (a pergunta vai ao privado dele — ver oferecerRelatorioVotacoes, no index.js). Sem esperar e sem levantar:
+// uma falha aqui não pode atrasar o anúncio nem o resumo da sessão.
+function ofertarRelatorio(s) {
+  if (!_cfg.aoEncerrarOdd || s.cn) return;
+  try { Promise.resolve(_cfg.aoEncerrarOdd(s.id, s.dataISO)).catch(e => console.warn('[monitor] oferta do relatório falhou:', e.message)); }
+  catch (e) { console.warn('[monitor] oferta do relatório falhou:', e.message); }
+}
+
 async function checarFimDaOdd() {
   const s = _sessao;
   if (!s) return;
@@ -908,6 +917,7 @@ async function checarFimDaOdd() {
     s.estado.oddFimAnunciado = true;
     marcar(s.id, { oddFimAnunciado: true });
     await enviar('*ENCERRADA A ORDEM DO DIA*', { md: true });
+    ofertarRelatorio(s);
     // As votações terminam AQUI — o resumo já pode sair, sem esperar o fim da
     // sessão (que pode se arrastar em Breves Comunicações por muito tempo).
     agendarResumo(s, 'fim da ODD');
@@ -1405,6 +1415,7 @@ async function encerrarSessao() {
   // do caso "tudo votado", quando as duas coisas de fato coincidem.
   if (s.estado.oddAnunciado && !s.estado.oddFimAnunciado) {
     await enviar('*ENCERRADA A ORDEM DO DIA*', { md: true });
+    ofertarRelatorio(s);
     s.estado.oddFimAnunciado = true;
     marcar(s.id, { oddFimAnunciado: true });
   }

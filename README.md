@@ -723,6 +723,11 @@ Fonte primária: as **APIs públicas do app Infoleg** (cosev / ws-plenario), des
 - `/mpdestinos` (admin) — **quem recebe** os avisos e as notas de MP: painel com um botão por usuário autorizado e um para o grupo; tocar marca ou desmarca. O administrador recebe sempre; usuário novo entra desmarcado; quem tem o acesso revogado sai da lista sozinho. A lista fica só na máquina do bot (`bot/dados/mp-destinos.json`)
 - **Fora do escopo, por decisão**: o Inlabs (instável) e o portal do Diário Oficial não são consultados — a fonte é só o Planalto. O Concierge segue fazendo a mesma rotina em paralelo
 
+**Relatório das votações nominais (PDF)**
+- Encerrada a Ordem do Dia, o bot **pergunta ao administrador**, no privado, se gera o relatório; com o sim, o PDF vai ao grupo do Plenário (no modo ensaio, ao próprio administrador). Sessão sem votação nominal não gera pergunta. O **resumo em texto** da sessão continua saindo sozinho
+- **Só o relatório**, com dados e só do Podemos, na identidade do print do bot: os indicadores da **bancada em relação ao Governo** — alinhamento (votos iguais à orientação do Governo sobre os votos dados), em quantas votações a maioria da bancada ficou com o Governo, coesão (votos na posição majoritária da bancada) e presença —, o quadro **por votação** (placar do Plenário, orientação do Governo, votos da bancada e os três percentuais) e a **relação nominal**: uma coluna por votação com o voto de cada deputado, quantas com o Governo, em outra posição, alinhamento e ausências. Os prints de cada votação não entram: já vão ao grupo na hora
+- **Sem consulta nova**: tudo sai do que o monitor grava a cada nominal encerrada (`/bot/monitor_sessao/{evento}/prints`). Votação em que o Governo "liberou" ou não orientou fica fora da conta de alinhamento; Art. 17 e ausentes não contam como voto (`bot/src/relatorio-votacoes.js`, `testes/bot-relatorio-votacoes.test.js`)
+
 **Administração**
 - Acesso por allowlist (`/usuarios`, `/revogar`; entrada por palavra-chave ou aprovação do admin); menu de comandos por escopo (autorizados e admin veem comandos extras)
 - `/revisar_msg` — usuários autorizados corrigem, no privado, uma das últimas 5 mensagens que o bot enviou ao grupo (editado in-place; o admin recebe o antes/depois)
@@ -951,6 +956,8 @@ sispode/
 │   ├── bot-auto.test.js    # /auto: liga/desliga gravado; a rotina (painel com a chave do admin, PDF, apelidos, itens do Podemos, resumo, uma vez por sessão); desvios (PDF não publicado, painel ocupado, sem chave, erro); ligação com a convocação e com a extensão
 │   ├── bot-avulsa.test.js  # /avulsa: entrada (link, número), PDF da proposição (Câmara, MPV, Senado recusado), resolução; pauta avulsa não gravada; varredura de órfãs respeita avulsas; PDF sem índice; API do painel usada pelo worker; registro antes de gerar
 │   ├── bot-leis-aprovadas.test.js  # Coletor do bot: filtro por legislatura, crédito a coautores, tolerância a falha
+│   ├── bot-relatorio-votacoes.test.js  # Relatório das nominais: contas (alinhamento, coesão, presença), documento e a pergunta ao admin
+│   ├── bot-monitor-situacao.test.js  # Monitor: sessão que a lista dá como "Convocada" é confirmada no detalhe do evento
 │   ├── bot-mp.test.js      # MP: leitura da página real do Planalto (1.404 e 1.382), prazos com recesso, sonda sequencial e o que é "inconclusivo"
 │   ├── bot-mp-docx.test.js # MP: o Word — mesmo corpo que o Concierge, ordem das partes, caixas que quebram entre itens, resposta malformada, pacote .docx
 │   ├── bot-mp-nota.test.js # MP: redação pela IA nos três provedores (pedidos reais, IA dublada), rede para o formato clássico, filtro de meta-processo
@@ -980,6 +987,7 @@ sispode/
         ├── destaques.js            # Destaques (DTQ) para o monitor
         ├── autoupdate.js           # /update: baixa e valida os arquivos do main
         ├── leisaprovadas.js        # /leisaprovadas: coleta o relatório de Leis aprovadas (item 3.5)
+        ├── relatorio-votacoes.js   # PDF das votações nominais da sessão (resumo Podemos × Governo + relação nominal)
         ├── mp.js                   # MP: leitura no Planalto, prazos (com recesso), sonda de MP nova, textos do aviso
         ├── mp-prompt.js            # MP: prompt e esquema da nota (o mesmo texto do bot Concierge)
         ├── mp-nota.js              # MP: redação pela IA (3 provedores), rede para o formato clássico

@@ -42,6 +42,7 @@ const {
 const { atualizarMapaTerritorial, ANOS_SUPORTADOS: ANOS_LABSMAPA } = require('./src/labsmapa');
 const mpLib = require('./src/mp');
 const { criarRotinaMP } = require('./src/mp-rotina');
+const { pdfRelatorio, nomeDoArquivo: nomeRelatorioVotacoes, quantasVotacoes } = require('./src/relatorio-votacoes');
 
 const bot = new Bot(BOT_TOKEN);
 
@@ -93,6 +94,7 @@ const TEXTO_AJUDA =
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
+  '(relatório das votações nominais: encerrada a Ordem do Dia, pergunto ao administrador se gero o PDF — como votou a bancada do Podemos em relação ao Governo e a relação nominal de cada votação — e, com o sim, posto no grupo)\n' +
   '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
   '/mp 1404 — nota técnica de MEDIDA PROVISÓRIA em Word, para revisar e editar: busco o texto no Planalto, calculo os prazos (emendas, sobrestamento, eficácia) e redijo a nota na sua chave. Vai só para você, no privado, com a mensagem pronta para o grupo dos deputados. Aceita também /mp 1404/2026\n' +
   '(MP nova: confiro o Planalto de tempos em tempos e aviso o administrador e quem ele marcar em /mpdestinos, com os prazos; a nota dessas sai quando o administrador pede no botão do aviso)\n' +
@@ -576,6 +578,55 @@ bot.callbackQuery(/^mpd:(u|g|x)(?::(-?\d+))?$/, async ctx => {
   await ctx.answerCallbackQuery({ text: texto });
   const p = rotinaMP.painel();
   return ctx.editMessageText(p.texto, { reply_markup: tecladoMPDestinos(p) }).catch(() => {});
+});
+
+// ---------- Relatório em PDF das votações nominais (fim da Ordem do Dia) ----------
+// Pedido de 04/12/2026: encerrada a Ordem do Dia, o bot PERGUNTA ao administrador se gera o relatório; com o
+// sim, o PDF vai ao grupo do Plenário (no modo ensaio, só ao administrador, como tudo do monitor). O resumo em
+// texto continua saindo sozinho. Conteúdo e contas: src/relatorio-votacoes.js.
+async function oferecerRelatorioVotacoes(eventoId, dataISO) {
+  if (!ADMIN_USER_ID) return;
+  const sessao = await fbGet(`/bot/monitor_sessao/${eventoId}`);
+  const n = quantasVotacoes(sessao);
+  if (!n) return;                                       // sessão sem votação nominal: não há o que relatar
+  const dia = String(dataISO || sessao.dataISO || '').split('-').reverse().join('/');
+  const kb = new InlineKeyboard().text('📊 Gerar e postar', `relv:s:${eventoId}`).text('Não', `relv:n:${eventoId}`);
+  await bot.api.sendMessage(ADMIN_USER_ID,
+    `📊 Encerrada a Ordem do Dia de ${dia}, com ${n} ${n === 1 ? 'votação nominal' : 'votações nominais'}.\n\n` +
+    'Gero o relatório em PDF (como votou a bancada do Podemos em relação ao Governo e a relação nominal de cada votação) ' +
+    `e posto ${MONITOR_ENSAIO || !GRUPO_CHAT_ID ? 'aqui, no seu privado (o monitor está em modo ensaio)' : 'no grupo do Plenário'}?`,
+    { reply_markup: kb });
+}
+
+const relatoriosEmCurso = new Set();
+bot.callbackQuery(/^relv:(s|n):(\d+)$/, async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return ctx.answerCallbackQuery({ text: 'Só o administrador decide sobre o relatório.', show_alert: true });
+  const [, resp, eventoId] = ctx.match;
+  if (resp === 'n') {
+    await ctx.answerCallbackQuery();
+    return ctx.editMessageText('📊 Relatório das votações nominais: não gerado.').catch(() => {});
+  }
+  if (relatoriosEmCurso.has(eventoId)) return ctx.answerCallbackQuery({ text: 'O relatório já está sendo gerado.' });
+  relatoriosEmCurso.add(eventoId);
+  await ctx.answerCallbackQuery({ text: 'Gerando o relatório…' });
+  await ctx.editMessageText('📊 Gerando o relatório das votações nominais…').catch(() => {});
+  const fim = texto => ctx.editMessageText(texto).catch(() => {});
+  try {
+    const destino = MONITOR_ENSAIO ? ADMIN_USER_ID : GRUPO_CHAT_ID;
+    if (!destino) return await fim('⚠️ Relatório não postado: o bot está em produção sem grupo configurado (GRUPO_CHAT_ID).');
+    const sessao = await fbGet(`/bot/monitor_sessao/${eventoId}`);
+    const pdf = await pdfRelatorio(sessao);
+    if (!pdf) return await fim('⚠️ Relatório não gerado: não há votação nominal registrada nesta sessão.');
+    const n = quantasVotacoes(sessao);
+    const dia = String(sessao.dataISO || '').split('-').reverse().join('/');
+    await bot.api.sendDocument(destino, new InputFile(pdf, nomeRelatorioVotacoes(sessao)), {
+      caption: `📊 Votações nominais de ${dia} — como votou a bancada do Podemos em relação ao Governo e a relação nominal ${n === 1 ? 'da votação' : `das ${n} votações`}.` });
+    await fim(`✅ Relatório das votações nominais de ${dia} postado ${String(destino) === String(ADMIN_USER_ID) ? 'no seu privado' : 'no grupo'} (${n} ${n === 1 ? 'votação' : 'votações'}).`);
+    console.log(`[relatório] votações nominais da sessão ${eventoId} (${n}) enviadas a ${destino}`);
+  } catch (e) {
+    console.error('relatório das votações falhou:', e);
+    await fim(`⚠️ Não consegui gerar o relatório das votações: ${e.message}`);
+  } finally { relatoriosEmCurso.delete(eventoId); }
 });
 
 // ---------- FASE 1: /pauta ----------
@@ -2589,6 +2640,7 @@ if (MONITOR_ATIVO) {
     // Ensaio: tudo vai só para o admin. Produção: grupo da equipe.
     destino: () => (MONITOR_ENSAIO ? ADMIN_USER_ID : GRUPO_CHAT_ID),
     ligadoInicial: true,
+    aoEncerrarOdd: oferecerRelatorioVotacoes,
   });
   if (!MONITOR_ENSAIO && !GRUPO_CHAT_ID) {
     console.warn('Monitor em modo produção sem GRUPO_CHAT_ID — mensagens serão descartadas. Configure o grupo ou ligue MONITOR_ENSAIO=1.');

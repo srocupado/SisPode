@@ -1,0 +1,350 @@
+{
+ "dataISO": "2026-12-03",
+ "tipo": "Sessão Deliberativa",
+ "prints": {
+  "14049": {
+   "legenda": "👥 Bancada: 14 Sim · 12 Não · 2 ausente(s)\n🤝 Coesão: 54% — divergiu: Antonio Carlos R. (Não), Bruno Ganem (Não), David Soares (Não), Duda Ramos (Não), Fábio Macedo (Não), Gilson Daniel (Não), Marreca Filho (Não), Ribamar Silva (Não), Rodrigo Gambale (Não), Romero Rodrigues (Não), Ruy Carneiro (Não), Tiago Dimas (Não)\n🚶 Ausentes: Marangoni, Renata Abreu",
+   "placar": {
+    "bancada": [
+     {
+      "classe": "nao",
+      "nome": "Antonio Carlos R.",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Bruno Ganem",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Cristiane Lopes",
+      "siglaUf": "RO"
+     },
+     {
+      "classe": "nao",
+      "nome": "David Soares",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Del. Bruno Lima",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Delegado Palumbo",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Dra. Alessandra H.",
+      "siglaUf": "PA"
+     },
+     {
+      "classe": "nao",
+      "nome": "Duda Ramos",
+      "siglaUf": "RR"
+     },
+     {
+      "classe": "nao",
+      "nome": "Fábio Macedo",
+      "siglaUf": "MA"
+     },
+     {
+      "classe": "sim",
+      "nome": "Felipe Becari",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Felipe Francischin",
+      "siglaUf": "PR"
+     },
+     {
+      "classe": "sim",
+      "nome": "GilbertoNascimento",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Gilson Daniel",
+      "siglaUf": "ES"
+     },
+     {
+      "classe": "sim",
+      "nome": "Glaustin da Fokus",
+      "siglaUf": "GO"
+     },
+     {
+      "classe": "sim",
+      "nome": "Luiz Carlos Hauly",
+      "siglaUf": "PR"
+     },
+     {
+      "classe": "ausente",
+      "nome": "Marangoni",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Marreca Filho",
+      "siglaUf": "MA"
+     },
+     {
+      "classe": "sim",
+      "nome": "Nelson Barbudo",
+      "siglaUf": "MT"
+     },
+     {
+      "classe": "sim",
+      "nome": "Nely Aquino",
+      "siglaUf": "MG"
+     },
+     {
+      "classe": "sim",
+      "nome": "Olival Marques",
+      "siglaUf": "PA"
+     },
+     {
+      "classe": "sim",
+      "nome": "Rafael Fera",
+      "siglaUf": "RO"
+     },
+     {
+      "classe": "ausente",
+      "nome": "Renata Abreu",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Ribamar Silva",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Rodrigo Gambale",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Romero Rodrigues",
+      "siglaUf": "PB"
+     },
+     {
+      "classe": "nao",
+      "nome": "Ruy Carneiro",
+      "siglaUf": "PB"
+     },
+     {
+      "classe": "sim",
+      "nome": "Sargento Portugal",
+      "siglaUf": "RJ"
+     },
+     {
+      "classe": "nao",
+      "nome": "Tiago Dimas",
+      "siglaUf": "TO"
+     }
+    ],
+    "data": "2026-12-03",
+    "descricao": "Votação do PL 4675/2025",
+    "global": {
+     "abstencao": 2,
+     "art17": 1,
+     "nao": 277,
+     "obstrucao": 0,
+     "sim": 166
+    },
+    "hora": "16:19",
+    "orgao": "PLEN",
+    "orientGoverno": "Não",
+    "orientPartido": "",
+    "parcial": {
+     "abstencao": 0,
+     "art17": 0,
+     "ausente": 2,
+     "nao": 12,
+     "obstrucao": 0,
+     "sim": 14
+    },
+    "proposicao": "",
+    "quorum": 446,
+    "sigla": "PODE"
+   },
+   "ts": 1796325588782
+  },
+  "14050": {
+   "legenda": "👥 Bancada: 16 Sim · 10 Não · 1 Abstenção · 1 ausente(s)\n🤝 Coesão: 59% — divergiu: Antonio Carlos R. (Abstenção), Cristiane Lopes (Não), David Soares (Não), Del. Bruno Lima (Não), Delegado Palumbo (Não), Felipe Becari (Não), Felipe Francischin (Não), GilbertoNascimento (Não), Nelson Barbudo (Não), Rafael Fera (Não), Sargento Portugal (Não)\n🚶 Ausentes: Renata Abreu",
+   "placar": {
+    "bancada": [
+     {
+      "classe": "abstencao",
+      "nome": "Antonio Carlos R.",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Bruno Ganem",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Cristiane Lopes",
+      "siglaUf": "RO"
+     },
+     {
+      "classe": "nao",
+      "nome": "David Soares",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Del. Bruno Lima",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Delegado Palumbo",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Dra. Alessandra H.",
+      "siglaUf": "PA"
+     },
+     {
+      "classe": "sim",
+      "nome": "Duda Ramos",
+      "siglaUf": "RR"
+     },
+     {
+      "classe": "sim",
+      "nome": "Fábio Macedo",
+      "siglaUf": "MA"
+     },
+     {
+      "classe": "nao",
+      "nome": "Felipe Becari",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "nao",
+      "nome": "Felipe Francischin",
+      "siglaUf": "PR"
+     },
+     {
+      "classe": "nao",
+      "nome": "GilbertoNascimento",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Gilson Daniel",
+      "siglaUf": "ES"
+     },
+     {
+      "classe": "sim",
+      "nome": "Glaustin da Fokus",
+      "siglaUf": "GO"
+     },
+     {
+      "classe": "sim",
+      "nome": "Luiz Carlos Hauly",
+      "siglaUf": "PR"
+     },
+     {
+      "classe": "sim",
+      "nome": "Marangoni",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Marreca Filho",
+      "siglaUf": "MA"
+     },
+     {
+      "classe": "nao",
+      "nome": "Nelson Barbudo",
+      "siglaUf": "MT"
+     },
+     {
+      "classe": "sim",
+      "nome": "Nely Aquino",
+      "siglaUf": "MG"
+     },
+     {
+      "classe": "sim",
+      "nome": "Olival Marques",
+      "siglaUf": "PA"
+     },
+     {
+      "classe": "nao",
+      "nome": "Rafael Fera",
+      "siglaUf": "RO"
+     },
+     {
+      "classe": "ausente",
+      "nome": "Renata Abreu",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Ribamar Silva",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Rodrigo Gambale",
+      "siglaUf": "SP"
+     },
+     {
+      "classe": "sim",
+      "nome": "Romero Rodrigues",
+      "siglaUf": "PB"
+     },
+     {
+      "classe": "sim",
+      "nome": "Ruy Carneiro",
+      "siglaUf": "PB"
+     },
+     {
+      "classe": "nao",
+      "nome": "Sargento Portugal",
+      "siglaUf": "RJ"
+     },
+     {
+      "classe": "sim",
+      "nome": "Tiago Dimas",
+      "siglaUf": "TO"
+     }
+    ],
+    "data": "2026-12-03",
+    "descricao": "Votação da Subemenda ao PL 4675/2025",
+    "global": {
+     "abstencao": 2,
+     "art17": 1,
+     "nao": 160,
+     "obstrucao": 0,
+     "sim": 311
+    },
+    "hora": "16:59",
+    "orgao": "PLEN",
+    "orientGoverno": "Sim",
+    "orientPartido": "",
+    "parcial": {
+     "abstencao": 1,
+     "art17": 0,
+     "ausente": 1,
+     "nao": 10,
+     "obstrucao": 0,
+     "sim": 16
+    },
+    "proposicao": "",
+    "quorum": 474,
+    "sigla": "PODE"
+   },
+   "ts": 1796327971080
+  }
+ }
+}
