@@ -802,6 +802,39 @@ async function eventosDoDiaPortal(hoje) {
 let _eventosPeloPortal = false;   // só para não repetir o aviso no log a cada tick
 
 // ---------- Poll de eventos (sessão começou/terminou) ----------
+// A LISTA de eventos dos Dados Abertos pode ficar presa numa resposta antiga.
+// Em 04/12/2026 a consulta exata do monitor (idOrgao=180&itens=30) respondeu
+// "Convocada" para a sessão 85651 por minutos depois de aberta — a mesma
+// consulta com itens=31 e o DETALHE do evento já diziam "Em Andamento". O
+// monitor só ativa a sessão quando a vê em andamento: não saiu "ABERTA A
+// SESSÃO" nem "INICIADA A ORDEM DO DIA".
+// Por isso, evento deliberativo do dia que a lista ainda não dá como iniciado
+// (nem encerrado) é confirmado no detalhe (/eventos/{id}); vale o detalhe
+// quando ele estiver mais adiantado. Falha na confirmação não muda nada.
+const SIT_EM_CURSO = /andamento|iniciad/i;
+const SIT_FINAL = /encerrad|cancelad/i;
+async function confirmarSituacoes(eventos, buscarDetalhe) {
+  const out = [];
+  for (const e of eventos) {
+    const sit = e.situacao || '';
+    if (SIT_EM_CURSO.test(sit) || SIT_FINAL.test(sit)) { out.push(e); continue; }
+    let det = null;
+    try { det = await buscarDetalhe(e.id); } catch (_) { det = null; }
+    const sitDet = det && det.situacao ? String(det.situacao) : '';
+    if (sitDet && (SIT_EM_CURSO.test(sitDet) || SIT_FINAL.test(sitDet))) {
+      console.log(`[monitor] evento ${e.id}: a lista diz "${sit}", o detalhe diz "${sitDet}" — vale o detalhe.`);
+      out.push({ ...e, situacao: sitDet });
+    } else out.push(e);
+  }
+  return out;
+}
+
+async function detalheDoEvento(id) {
+  const r = await fetchTimeout(`${API}/eventos/${id}`, 10000);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()).dados || null;
+}
+
 async function tickEventos() {
   if (!_cfg.ligado || !janelaAtiva()) return;
   try {
@@ -822,8 +855,10 @@ async function tickEventos() {
       if (!_eventosPeloPortal) console.warn(`[monitor] eventos pela agenda do portal (API: ${e.message})`);
       _eventosPeloPortal = true;
     }
-    const eventos = lista
+    let eventos = lista
       .filter(e => /deliberativa/i.test(e.descricaoTipo || '') && !/não\s+deliberativa/i.test(e.descricaoTipo || ''));
+    // Só com a API no ar (a agenda do portal é outra fonte e não tem "detalhe").
+    if (!_eventosPeloPortal) eventos = await confirmarSituacoes(eventos, detalheDoEvento);
 
     // Sessão ativa terminou?
     if (_sessao) {
@@ -1604,4 +1639,5 @@ function statusMonitor() {
   };
 }
 
-module.exports = { iniciarMonitor, setMonitorLigado, statusMonitor, marcarOddImportada, listarMsgsGrupo, revisarMsgGrupo, registrarMsgGrupo, carregarMsgsGrupo, setFaltantesAuto, getFaltantesAuto };
+module.exports = { iniciarMonitor, setMonitorLigado, statusMonitor, marcarOddImportada, listarMsgsGrupo, revisarMsgGrupo, registrarMsgGrupo, carregarMsgsGrupo, setFaltantesAuto, getFaltantesAuto,
+  _testeEventos: { confirmarSituacoes, detalheDoEvento } };
