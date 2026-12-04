@@ -75,7 +75,7 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
   console.log('\n== 5. acompanhamento automático (/faltamvotar auto on|off) ==');
   {
     const F = require(path.join(RAIZ, 'bot', 'src', 'faltamvotar.js'));
-    ok(F.ACOMP_INTERVALO_MS === 15000 && F.ACOMP_MINIMO_CASA === undefined, 'a cada 15 segundos, sem esperar 257 votos na Casa');
+    ok(F.ACOMP_INTERVALO_MS === 5000 && F.ACOMP_MINIMO_CASA === undefined, 'o painel é lido a cada 5 segundos (eram 15 até 04/12/2026), sem esperar 257 votos na Casa');
     const ret = (casa, votaram, faltam, extra = {}) => ({ aberta: true, idVotacao: 14017, prop: 'PLP Nº 299/2026', total: 27, votaram, naoVotaram: faltam, casaRegistrou: casa, casaTotal: 513, ...extra });
     /** Ambiente: o painel devolve a fila `leituras` (a última se repete); o relógio anda 15 s por passo. */
     const amb = (leituras, { ligado = true, porId = null, salvo = null } = {}) => {
@@ -96,10 +96,29 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     };
     const TIT = 'PLP  Nº 299/2026 - DTQ 1 - FDR PSOL-REDE';
 
+    // 04/12/2026: leitura a cada 5 s; a mensagem só é editada quando a leitura muda ou, sem mudança, a cada 15 s
+    {
+      const env = [], ed = []; let seg = 0, n = 0;
+      const lidas = [ret(100, 10, ['A (SP)', 'B (RJ)']), ret(100, 10, ['A (SP)', 'B (RJ)']), ret(100, 10, ['A (SP)', 'B (RJ)']), ret(100, 10, ['A (SP)', 'B (RJ)']), ret(101, 11, ['B (RJ)']), ret(101, 11, ['B (RJ)'])];
+      const R = F.criarAcompanhamentoFaltantes({ consultarAtual: async () => lidas[Math.min(n++, lidas.length - 1)], consultarPorId: async () => null,
+        enviar: async t => { env.push(t); return { chat: 'G', mid: 1 }; }, editar: async (m, t) => { ed.push(t); },
+        agora: () => new Date(Date.UTC(2026, 11, 4, 14, 30, 0) + (seg++) * 5000), timers: { setInterval: () => 1, clearInterval: () => {} } });
+      R.acompanhar(14017, 'PEC 34/2024'); await new Promise(x => setTimeout(x, 5));      // 14:30:00 — envia
+      await R.passo(); await R.passo();                                                    // :05 e :10 — nada mudou: não edita
+      const semMudanca = env.length === 1 && ed.length === 0;
+      await R.passo();                                                                     // :15 — nada mudou, mas passaram 15 s: renova o horário
+      const renovou = ed.length === 1 && /Atualizado às 11:30:15 — o painel é conferido a cada 5 segundos\.$/.test(ed[0]);
+      await R.passo();                                                                     // :20 — um deputado votou: edita na hora
+      const naHora = ed.length === 2 && /11 de 27/.test(ed[1]) && !/A \(SP\)/.test(ed[1]) && /Atualizado às 11:30:20/.test(ed[1]);
+      await R.passo();                                                                     // :25 — igual: não edita
+      ok(semMudanca && renovou && naHora && ed.length === 2,
+        'painel lido de 5 em 5 segundos: voto novo aparece na leitura seguinte; sem mudança, a mensagem só é reeditada a cada 15 s (poupa o limite do Telegram no grupo)');
+    }
+
     // desde a abertura: uma mensagem, que se atualiza
     const a = amb([ret(3, 0, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(257, 24, ['A (SP)', 'B (RJ)', 'C (PR)']), ret(300, 25, ['A (SP)', 'C (PR)']), ret(300, 25, ['A (SP)', 'C (PR)']), ret(410, 27, [])]);
-    ok(await a.iniciar(14017, TIT) === true && a.t.ms === 15000 && a.A.acompanhar(14017, TIT) === false, 'a primeira nominal vista começa o acompanhamento, de 15 em 15 segundos; ver a mesma votação de novo não começa outro');
-    ok(a.env.length === 1 && a.ed.length === 0 && a.env[0] === '🗳 Votação nominal — PLP Nº 299/2026 - DTQ 1 - FDR PSOL-REDE\nNa Casa, 3 de 513 deputados já votaram.\nAté o momento, 0 de 27 deputados do Podemos votaram. Ainda não registraram voto:\n\n• A (SP)\n• B (RJ)\n• C (PR)\n\nAtualizado às 22:57:47 — esta mensagem se atualiza a cada 15 segundos.',
+    ok(await a.iniciar(14017, TIT) === true && a.t.ms === 5000 && a.A.acompanhar(14017, TIT) === false, 'a primeira nominal vista começa o acompanhamento, de 5 em 5 segundos; ver a mesma votação de novo não começa outro');
+    ok(a.env.length === 1 && a.ed.length === 0 && a.env[0] === '🗳 Votação nominal — PLP Nº 299/2026 - DTQ 1 - FDR PSOL-REDE\nNa Casa, 3 de 513 deputados já votaram.\nAté o momento, 0 de 27 deputados do Podemos votaram. Ainda não registraram voto:\n\n• A (SP)\n• B (RJ)\n• C (PR)\n\nAtualizado às 22:57:47 — o painel é conferido a cada 5 segundos.',
       'na abertura da votação (3 votos na Casa), a mensagem já vai ao grupo: a votação (com o destaque), a contagem da Casa, a da bancada, quem falta e a hora de Brasília');
     await a.passos(1);
     ok(a.env.length === 1 && a.ed.length === 1 && /Na Casa, 257 de 513/.test(a.ed[0].texto) && /24 de 27 deputados do Podemos votaram/.test(a.ed[0].texto) && /Atualizado às 22:58:02/.test(a.ed[0].texto), 'a passagem pelos 257 votos não muda nada: é só mais uma atualização da mesma mensagem');
@@ -136,13 +155,13 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     ok(e.ed.length === 1 && /310 de 513/.test(e.ed[0].texto), 'e na leitura boa seguinte a mensagem volta a se atualizar');
     const f = amb([ret(300, 25, ['A (SP)'])]);
     await f.iniciar(14017, ''); f.desligar(); await f.passos(1);
-    ok(f.env.length === 1 && f.ed.length === 1 && /Última leitura às 22:57:47\. O acompanhamento automático foi desligado: esta mensagem não é mais atualizada\.$/.test(f.ed[0].texto) && !/se atualiza a cada 15 segundos/.test(f.ed[0].texto) && f.A.emCurso() === null && !f.marcas.some(m => m[0] === 'fim'),
+    ok(f.env.length === 1 && f.ed.length === 1 && /Última leitura às 22:57:47\. O acompanhamento automático foi desligado: esta mensagem não é mais atualizada\.$/.test(f.ed[0].texto) && !/o painel é conferido a cada 5 segundos/.test(f.ed[0].texto) && f.A.emCurso() === null && !f.marcas.some(m => m[0] === 'fim'),
       '/faltamvotar auto off no meio da votação: para de atualizar e a mensagem passa a dizer isso (não fica prometendo atualização)');
     const f2 = amb([ret(300, 25, ['A (SP)'])]);
     await f2.iniciar(14017, ''); await f2.A.desligar();
     ok(f2.ed.length === 1 && /foi desligado/.test(f2.ed[0].texto) && f2.t.parou === 1 && f2.A.emCurso() === null, 'o mesmo pelo comando (o monitor chama desligar): edita na hora, sem esperar o passo seguinte');
     const f3 = amb([ret(310, 26, ['A (SP)'])]);
-    ok(await f3.iniciar(14017, '', { chat: 'GRUPO', mid: 901 }) === true && f3.ed.length === 1 && /se atualiza a cada 15 segundos/.test(f3.ed[0].texto), 'religando com a votação ainda aberta, a mesma mensagem volta a ser atualizada');
+    ok(await f3.iniciar(14017, '', { chat: 'GRUPO', mid: 901 }) === true && f3.ed.length === 1 && /o painel é conferido a cada 5 segundos/.test(f3.ed[0].texto), 'religando com a votação ainda aberta, a mesma mensagem volta a ser atualizada');
     // mensagem apagada no grupo: a edição passa a falhar sempre
     const apagada = { marcas: [] };
     const AA = F.criarAcompanhamentoFaltantes({ consultarAtual: async () => ret(300 + Math.floor(Math.random() * 50), 25, ['A (SP)'], { idVotacao: 14030 }), consultarPorId: async () => null,
@@ -154,8 +173,8 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     const aindaTentando = !!AA.emCurso();
     await AA.passo();
     console.warn = logOriginal;
-    ok(F.ACOMP_MAX_ERROS === 8 && aindaTentando && AA.emCurso() === null && apagada.marcas.some(m => m[0] === 'fim-apagada' && m[1] === 14030) && AA.acompanhar(14030, '') === false,
-      'mensagem apagada no grupo (a edição falha sempre): depois de oito tentativas o acompanhamento desiste desta votação, em vez de insistir até a próxima nominal');
+    ok(F.ACOMP_MAX_ERROS === 24 && aindaTentando && AA.emCurso() === null && apagada.marcas.some(m => m[0] === 'fim-apagada' && m[1] === 14030) && AA.acompanhar(14030, '') === false,
+      'mensagem apagada no grupo (a edição falha sempre): depois de dois minutos de tentativas o acompanhamento desiste desta votação, em vez de insistir até a próxima nominal');
     ok(amb([ret(300, 25, ['A (SP)'])], { ligado: false }).A.acompanhar(14017, '') === false, 'desligado, nenhuma votação é acompanhada');
     // o bot reiniciou no meio da votação: retoma a mesma mensagem; votação já encerrada não recomeça
     const g = amb([ret(300, 25, ['A (SP)'])]);
@@ -175,7 +194,7 @@ const resp = corpo => ({ ok: true, status: 200, text: async () => JSON.stringify
     ok(m1.ed.length === 1 && /320 de 513/.test(m1.ed[0].texto) && !/encerrada/.test(m1.ed[0].texto), 'quando o painel volta, a mesma mensagem segue sendo atualizada');
     const m1b = amb([ret(300, 25, ['A (SP)']), FALHA]);
     await m1b.iniciar(14017, ''); await m1b.passos(F.ACOMP_MAX_FALHAS);
-    ok(F.ACOMP_MAX_FALHAS === 40 && m1b.ed.length === 1 && /⚠️ Última leitura às 22:57:47\. O painel da Câmara parou de responder: a lista pode estar desatualizada\.$/.test(m1b.ed[0].texto) && !/se atualiza a cada 15 segundos/.test(m1b.ed[0].texto) && m1b.A.emCurso() === null && !m1b.marcas.some(x => x[0] === 'fim'),
+    ok(F.ACOMP_MAX_FALHAS === 120 && m1b.ed.length === 1 && /⚠️ Última leitura às 22:57:47\. O painel da Câmara parou de responder: a lista pode estar desatualizada\.$/.test(m1b.ed[0].texto) && !/o painel é conferido a cada 5 segundos/.test(m1b.ed[0].texto) && m1b.A.emCurso() === null && !m1b.marcas.some(x => x[0] === 'fim'),
       'dez minutos sem resposta: a mensagem avisa que parou de ser atualizada e o acompanhamento é suspenso — sem dar a votação por concluída');
     const m1c = amb([ret(330, 26, ['A (SP)'])]);
     ok(await m1c.iniciar(14017, '', { chat: 'GRUPO', mid: 901 }) === true && m1c.env.length === 0 && m1c.ed.length === 1 && m1c.ed[0].mid === 901, 'se o painel volta com a votação aberta, o monitor a entrega de novo e a mesma mensagem é retomada');

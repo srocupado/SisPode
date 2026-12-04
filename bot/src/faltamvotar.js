@@ -125,21 +125,27 @@ function formatarFaltantesTexto(r) {
 //  ACOMPANHAMENTO AUTOMÁTICO (26/11/2026) — /faltamvotar auto on|off
 // ============================================================
 // Pedido da Liderança: numa votação nominal, o grupo recebe UMA mensagem com quem do Podemos ainda não votou, e
-// ela se atualiza a cada 15 segundos. Para quando toda a bancada votou ou a votação encerra.
+// ela acompanha o painel (ver ACOMP_INTERVALO_MS). Para quando toda a bancada votou ou a votação encerra.
 // Até 02/12/2026 a mensagem só saía depois de 257 votos na Casa (o quórum de deliberação); a pedido, sai desde a
 // abertura da votação, assim que o painel traz os votos individuais.
 // Substitui a "rede de segurança" (um aviso quando 80% da Casa tinha votado e havia deputado PRESENTE sem voto):
 // como o painel só marca o deputado como presente depois que ele vota, aquela lista saía sempre vazia.
-const ACOMP_INTERVALO_MS = 15e3;
-const ACOMP_MAX_ERROS = 8;     // tentativas seguidas de publicar que falham (dois minutos) até desistir da votação
-const ACOMP_MAX_FALHAS = 40;   // leituras seguidas sem resposta do painel (10 minutos) até suspender o acompanhamento
+// 04/12/2026, a pedido: o painel passa a ser lido a cada 5 segundos (eram 15). A mensagem é editada quando a
+// leitura muda — e, sem mudança, a cada 15 segundos, só para renovar o horário: editar a cada 5 segundos uma
+// mensagem que não mudou gastaria o limite de mensagens do Telegram no grupo (cerca de 20 por minuto), que é o
+// mesmo de onde saem o print e o resultado da votação.
+const ACOMP_INTERVALO_MS = 5e3;
+const ACOMP_RENOVAR_MS = 15e3;
+const ACOMP_MAX_ERROS = Math.round(120e3 / ACOMP_INTERVALO_MS);    // dois minutos de tentativas de publicar que falham até desistir da votação
+const ACOMP_MAX_FALHAS = Math.round(600e3 / ACOMP_INTERVALO_MS);   // dez minutos de leituras sem resposta do painel até suspender o acompanhamento
+const ACOMP_SEGUNDOS = ACOMP_INTERVALO_MS / 1000;
 
 const horaBrasilia = d => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(d);
 
 /**
  * O texto da mensagem acompanhada. `estado`: 'aberta' (em curso) | 'encerrada'. `titulo` é o da votação no painel
  * (traz o destaque, quando é um: "PLP Nº 299/2026 - DTQ 1 - FDR PSOL-REDE"); sem ele, vale a proposição.
- * Texto puro, sem marcação: a mensagem é editada a cada 15 segundos e não pode falhar por causa de um asterisco.
+ * Texto puro, sem marcação: a mensagem é editada a cada poucos segundos e não pode falhar por causa de um asterisco.
  */
 function formatarAcompanhamento(r, { estado = 'aberta', titulo = '', hora = '', leituraDe = '', semLeitura = false, desligado = false } = {}) {
   const nome = String(titulo || r.prop || 'votação em curso').replace(/\s+/g, ' ').trim();
@@ -159,7 +165,7 @@ function formatarAcompanhamento(r, { estado = 'aberta', titulo = '', hora = '', 
   }
   L.push(`Até o momento, ${r.votaram} de ${r.total} deputados do Podemos votaram. Ainda não registraram voto:`, '', lista, '',
     desligado ? `Última leitura às ${hora}. O acompanhamento automático foi desligado: esta mensagem não é mais atualizada.`
-      : semLeitura ? `⚠️ Última leitura às ${hora}. O painel da Câmara parou de responder: a lista pode estar desatualizada.` : `Atualizado às ${hora} — esta mensagem se atualiza a cada 15 segundos.`);
+      : semLeitura ? `⚠️ Última leitura às ${hora}. O painel da Câmara parou de responder: a lista pode estar desatualizada.` : `Atualizado às ${hora} — o painel é conferido a cada ${ACOMP_SEGUNDOS} segundos.`);
   return L.join('\n');
 }
 
@@ -195,7 +201,7 @@ function criarAcompanhamentoFaltantes(cfg) {
 
   /**
    * O modo foi desligado no meio da votação (/faltamvotar auto off): para de atualizar e a mensagem passa a dizer
-   * isso — antes ficava prometendo atualização a cada 15 segundos. A votação NÃO é dada por concluída: religando
+   * isso — antes ficava prometendo atualização. A votação NÃO é dada por concluída: religando
    * com ela ainda aberta, a mesma mensagem volta a ser atualizada.
    */
   async function desligar() {
@@ -244,14 +250,21 @@ function criarAcompanhamentoFaltantes(cfg) {
         await encerrar(a);
         return;
       }
-      a.fechadas = 0; a.ultimo = r; a.lidoEm = horaBrasilia(agora());
+      const quando = agora();
+      a.fechadas = 0; a.ultimo = r; a.lidoEm = horaBrasilia(quando);
       if (!r.naoVotaram.length) { await publicar(a, formatarAcompanhamento(r, { titulo: a.titulo })); concluir(a); return; }
-      await publicar(a, formatarAcompanhamento(r, { titulo: a.titulo, hora: a.lidoEm }));
+      // Edita quando a leitura mudou; sem mudança, só depois de ACOMP_RENOVAR_MS (renova o horário).
+      const retrato = formatarAcompanhamento(r, { titulo: a.titulo, hora: '' });
+      const t = quando.getTime();
+      if (!a.msg || retrato !== a.retrato || t - (a.publicadoEm || 0) >= ACOMP_RENOVAR_MS) {
+        await publicar(a, formatarAcompanhamento(r, { titulo: a.titulo, hora: a.lidoEm }));
+        a.retrato = retrato; a.publicadoEm = t;
+      }
       a.erros = 0;
     } catch (e) {
       console.warn(`[faltantes] acompanhamento da votação ${a.id} falhou neste passo: ${e.message}`);
       // Não dá mais para publicar (a mensagem foi apagada no grupo, o bot saiu dele): depois de dois minutos de
-      // tentativas, desiste desta votação em vez de insistir a cada 15 segundos até a próxima nominal.
+      // tentativas, desiste desta votação em vez de insistir até a próxima nominal.
       if (++a.erros >= ACOMP_MAX_ERROS) { console.warn(`[faltantes] votação ${a.id}: ${a.erros} falhas seguidas ao publicar — acompanhamento encerrado.`); concluir(a); }
     } finally { a.ocupado = false; }
   }
