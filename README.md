@@ -727,7 +727,7 @@ Fonte primária: as **APIs públicas do app Infoleg** (cosev / ws-plenario), des
 - Acesso por allowlist (`/usuarios`, `/revogar`; entrada por palavra-chave ou aprovação do admin); menu de comandos por escopo (autorizados e admin veem comandos extras)
 - `/revisar_msg` — usuários autorizados corrigem, no privado, uma das últimas 5 mensagens que o bot enviou ao grupo (editado in-place; o admin recebe o antes/depois)
 - `/backup`/`/backups` — **rede de segurança do Firebase**, cujas regras são abertas (qualquer aba pode apagar). O bot tira snapshots **em disco na máquina dele** (fora do banco) ao subir e a cada 6h, cobrindo **todos os nós de trabalho** — pautas, análises, prompts, CCJC, Congresso/vetos, Reunião de Líderes (reuniões e demandas), cadastros e estado do bot; ficam de fora só o cache de aderência (regenerável) e a versão da extensão. `/backups` lista os snapshots como botões e **restaurar é não-destrutivo**: repõe apenas o que está faltando, nunca sobrescreve o que existe. Se o banco vier vazio, o snapshot é **descartado** (não grava por cima do bom) e o admin é avisado
-- `/monitor` (liga/desliga o monitor), `/espiao on|off` (liga/desliga, sem reiniciar, o **espião do Plenário** — o estado bruto dos sinais do painel no privado do administrador, para calibração; a escolha fica gravada e prevalece sobre o `BOT_COSEV_ESPIAO` do `.env`), `/auto` (liga/desliga o modo automático), `/config`/`/minhachave`/`/modelo`/`/removerchave` (chave de IA por usuário — `/modelo listar` busca ao vivo os modelos disponíveis na API do provedor configurado, marcando o atual), `/digestadd`/`/digestrem`/`/digestlista` (assinantes do radar de imprensa)
+- `/monitor` (liga/desliga o monitor), `/auto` (liga/desliga o modo automático), `/config`/`/minhachave`/`/modelo`/`/removerchave` (chave de IA por usuário — `/modelo listar` busca ao vivo os modelos disponíveis na API do provedor configurado, marcando o atual), `/digestadd`/`/digestrem`/`/digestlista` (assinantes do radar de imprensa)
 - `/leisaprovadas [legislaturas] [--forcar]` — coleta o relatório de **Leis aprovadas** (item 3.5): baixa os arquivos oficiais em massa da Câmara e grava o agregado no Firebase. Sem coletar de novo o que já está na versão pedida — o refresh diário automático cobre a legislatura corrente (e a anterior, semanalmente, nos 12 meses de carência); as encerradas são coleta manual, uma vez. `--forcar` também libera gravar coleta com menos projetos que o salvo. `/leisaprovadas status` mostra data/hora da última coleta de cada legislatura, a origem (bot, script, extensão) e a data dos arquivos da Câmara
 - `/labsmapa [ano]` — **Labs · Mapa Territorial** (roda em segundo plano, sem travar o bot; uma coleta por vez; respeita o limite de 90 req/min do Portal): baixa o arquivo de votação por município do TSE (padrão 2026: os eleitos do PODE no arquivo, com a comparação com 2022; em 2022, a bancada de hoje), agrega os votos por município e, com `TRANSPARENCIA_CHAVE` no `.env`, as emendas pagas (ano anterior e atual); grava em `/labs/mapa`
 - **Reenvio automático** quando a falha do Telegram é de **rede** (DNS, TLS, conexão cortada), 429 ou 5xx — a recusa definitiva (bot bloqueado, chat inexistente) não é repetida. Sem isso, um soluço de meio minuto custava o digest inteiro da semana
@@ -951,7 +951,6 @@ sispode/
 │   ├── bot-auto.test.js    # /auto: liga/desliga gravado; a rotina (painel com a chave do admin, PDF, apelidos, itens do Podemos, resumo, uma vez por sessão); desvios (PDF não publicado, painel ocupado, sem chave, erro); ligação com a convocação e com a extensão
 │   ├── bot-avulsa.test.js  # /avulsa: entrada (link, número), PDF da proposição (Câmara, MPV, Senado recusado), resolução; pauta avulsa não gravada; varredura de órfãs respeita avulsas; PDF sem índice; API do painel usada pelo worker; registro antes de gerar
 │   ├── bot-leis-aprovadas.test.js  # Coletor do bot: filtro por legislatura, crédito a coautores, tolerância a falha
-│   ├── bot-espiao.test.js  # /espiao on|off: vale na hora, fica gravado, não duplica nem envia depois de desligado
 │   ├── bot-mp.test.js      # MP: leitura da página real do Planalto (1.404 e 1.382), prazos com recesso, sonda sequencial e o que é "inconclusivo"
 │   ├── bot-mp-docx.test.js # MP: o Word — mesmo corpo que o Concierge, ordem das partes, caixas que quebram entre itens, resposta malformada, pacote .docx
 │   ├── bot-mp-nota.test.js # MP: redação pela IA nos três provedores (pedidos reais, IA dublada), rede para o formato clássico, filtro de meta-processo
@@ -989,7 +988,7 @@ sispode/
         ├── labsmapa.js             # /labsmapa: Labs · Mapa Territorial (zip do TSE, IBGE, emendas)
         ├── ia.js                   # Matriz dos 3 provedores de IA (chave do usuário)
         ├── store.js / firebase.js / config.js / backup.js   # Persistência e config
-        └── cosevespiao.js          # Espião de calibração ao vivo (privado do admin); /espiao on|off
+        └── cosevespiao.js          # Espião de calibração ao vivo (privado do admin)
 ```
 
 ---
