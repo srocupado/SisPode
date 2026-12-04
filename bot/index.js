@@ -1487,6 +1487,24 @@ bot.command('monitor', async ctx => {
       : 'Nenhuma sessão em andamento.'));
 });
 
+// ---------- Espião do Plenário: /espiao [on|off] (ver src/cosevespiao.js) ----------
+// Fica AQUI, antes do bot.on('message:text'): comando registrado depois dele
+// nunca é alcançado — o texto cai na conversa com a IA, que respondeu ao
+// /espiao off como se tivesse desligado algo (04/12/2026).
+bot.command('espiao', async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return;
+  const arg = String(ctx.match || '').trim().toLowerCase();
+  if (arg === 'on' || arg === 'off') {
+    try { controleEspiao.definir(arg === 'on'); }
+    catch (e) { return ctx.reply(`Não consegui gravar a escolha (${e.message}). O espião ficou ${controleEspiao.ligado() ? 'ligado' : 'desligado'}.`); }
+    return ctx.reply(arg === 'on'
+      ? '🕵️ Espião do Plenário LIGADO: mando no seu privado cada mudança de estado e os dados crus. /espiao off desliga.'
+      : '🕵️ Espião do Plenário DESLIGADO. As mensagens do grupo não mudam (são do monitor de sessão).');
+  }
+  return ctx.reply(`🕵️ Espião do Plenário: ${controleEspiao.ligado() ? '🟢 ligado' : '🔴 desligado'}.
+Uso: /espiao on | /espiao off`);
+});
+
 // ---------- Modo automático: /auto [on|off] (ver src/auto.js) ----------
 bot.command('auto', async ctx => {
   const arg = String(ctx.match || '').trim().toLowerCase();
@@ -2646,19 +2664,6 @@ console.log(controleEspiao.arrancar()
   ? '[cosev-espião] ATIVO — só no privado do admin (mudanças + dumps crus). /espiao off desliga.'
   : 'Espião cosev desligado (/espiao on liga).');
 
-bot.command('espiao', async ctx => {
-  if (String(ctx.from.id) !== ADMIN_USER_ID) return;
-  const arg = String(ctx.match || '').trim().toLowerCase();
-  if (arg === 'on' || arg === 'off') {
-    try { controleEspiao.definir(arg === 'on'); }
-    catch (e) { return ctx.reply(`Não consegui gravar a escolha (${e.message}). O espião ficou ${controleEspiao.ligado() ? 'ligado' : 'desligado'}.`); }
-    return ctx.reply(arg === 'on'
-      ? '🕵️ Espião do Plenário LIGADO: mando no seu privado cada mudança de estado e os dados crus. /espiao off desliga.'
-      : '🕵️ Espião do Plenário DESLIGADO. As mensagens do grupo não mudam (são do monitor de sessão).');
-  }
-  return ctx.reply(`🕵️ Espião do Plenário: ${controleEspiao.ligado() ? '🟢 ligado' : '🔴 desligado'}.
-Uso: /espiao on | /espiao off`);
-});
 
 bot.catch(err => console.error('Erro no bot:', err));
 

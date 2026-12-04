@@ -57,6 +57,11 @@ function cenario(padrao, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'espiao-'))
   const idx = fs.readFileSync(path.join(RAIZ, 'bot', 'index.js'), 'utf8');
   const cmd = idx.slice(idx.indexOf("bot.command('espiao'"), idx.indexOf("bot.command('espiao'") + 900);
   ok(/String\(ctx\.from\.id\) !== ADMIN_USER_ID\) return;/.test(cmd) && /controleEspiao\.definir\(arg === 'on'\)/.test(cmd), 'só o administrador usa; on/off chamam o controle');
+  // 04/12/2026: o comando estava registrado DEPOIS do tratador de texto livre; o /espiao off caía na conversa
+  // com a IA, que respondeu "Comando '/espiao' desativado. Monitoramento de pauta interrompido." sem desligar nada.
+  const textoLivre = idx.indexOf("\nbot.on('message:text'");
+  const comandos = [...idx.matchAll(/\nbot\.command\(/g)].map(m => m.index);
+  ok(textoLivre > 0 && comandos.length > 30 && comandos.every(p => p < textoLivre), 'todo comando do bot é registrado ANTES do tratador de texto livre (senão vira conversa com a IA)');
   ok(idx.includes("command: 'espiao'") && idx.includes("'/espiao — (admin)"), 'está no menu do administrador e no /ajuda');
 
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');
