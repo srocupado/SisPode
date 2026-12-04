@@ -1,0 +1,189 @@
+{
+ "ementa": "Autoriza a União a destinar recursos para disponibilizar linhas de financiamento reembolsável aos prestadores de serviços aéreos regulares e altera a Lei nº 11.371, de 28 de novembro de 2006, para dispor sobre a redução da alíquota do imposto sobre a renda retido na fonte – IRRF incidente sobre as operações que menciona.",
+ "sintese": "Concentra três instrumentos de apoio à aviação regular: financiamento reembolsável para capital de giro, com risco assumido pela União; postergação excepcional de tarifas de navegação aérea; e redução do IRRF sobre o arrendamento de aeronaves e motores.",
+ "eixos": [
+  {
+   "eixo": "Crédito",
+   "dispositivo": "art. 2º",
+   "conteudo": "Teto de R$ 3.000.000.000,00 (três bilhões de reais) em capital de giro, de natureza financeira e reembolsável, com risco integral da União."
+  },
+  {
+   "eixo": "Diferimento de receitas",
+   "dispositivo": "art. 3º",
+   "conteudo": "Postergação de tarifas de navegação aérea, sem desembolso novo, mas com impacto de caixa temporário."
+  },
+  {
+   "eixo": "Renúncia de receita",
+   "dispositivo": "arts. 4º e 5º",
+   "conteudo": "Redução do IRRF sobre arrendamentos de aeronaves, limitada a fatos geradores até 31 de dezembro de 2027."
+  }
+ ],
+ "eixos_obs": "Nenhum dos eixos configura crédito extraordinário, de modo que não há Anexo de programação nem incidência direta do art. 167, § 3º, da Constituição.",
+ "pontos_atencao": [
+  {
+   "titulo": "Risco fiscal",
+   "texto": "A União assume o risco integral de operações de até R$ 3.000.000.000,00 (três bilhões de reais), sem garantias reais ou fidejussórias."
+  },
+  {
+   "titulo": "Orçamento de 2027",
+   "texto": "O teto global é fixado em lei, mas não se confunde com dotação orçamentária: os repasses dependem de disponibilidade orçamentária e financeira (art. 2º, § 8º)."
+  },
+  {
+   "titulo": "Renúncia de receita",
+   "texto": "A alíquota de 3% substitui as alíquotas ordinárias de 15% ou 25% e sujeita-se às exigências de estimativa de impacto do art. 113 do Ato das Disposições Constitucionais Transitórias."
+  },
+  {
+   "titulo": "Benefícios condicionados",
+   "texto": "Financiamento e segunda etapa da postergação exigem a quitação de obrigações da MP nº 1.349/2026."
+  },
+  {
+   "titulo": "Regulamentação",
+   "texto": "A efetividade das medidas depende de atos infralegais (ver quadro ao final)."
+  }
+ ],
+ "p1_contexto": "A Medida Provisória (MP) nº 1.404, de 3 de dezembro de 2026 (publicada na edição normal do DOU de 4 de dezembro de 2026), concentra três instrumentos de apoio ao setor de aviação regular: (i) linha de financiamento reembolsável para capital de giro, com risco assumido pela União; (ii) postergação excepcional de vencimentos de tarifas de navegação aérea; e (iii) redução da alíquota do IRRF sobre a remessa de contraprestações de arrendamento mercantil de aeronaves e motores.\n\nO próprio texto vincula as medidas aos “impactos negativos da alta do combustível, decorrente das tensões geopolíticas no mercado internacional de petróleo” e à necessidade de “reorganização financeira das empresas do setor aéreo em função do conflito geopolítico”.",
+ "contexto": "A MP integra a série de atos editados em 2026 em razão da elevação do preço dos combustíveis:",
+ "contexto_atos": [
+  {
+   "ato": "MP nº 1.340",
+   "data": "12 de março de 2026",
+   "objeto": "Subvenção ao diesel e instrumentos sobre petróleo e diesel."
+  },
+  {
+   "ato": "MP nº 1.343",
+   "data": "19 de março de 2026",
+   "objeto": "Piso mínimo de frete."
+  },
+  {
+   "ato": "MP nº 1.344",
+   "data": "19 de março de 2026",
+   "objeto": "Crédito extraordinário de R$ 10.000.000.000,00 (dez bilhões de reais) para subvenção ao diesel."
+  },
+  {
+   "ato": "MP nº 1.349",
+   "data": "7 de abril de 2026",
+   "objeto": "Regime Emergencial de Combustíveis, de R$ 31.000.000.000,00 (trinta e um bilhões de reais)."
+  }
+ ],
+ "contexto_fecho": "A conexão com a MP nº 1.349/2026 é expressa e normativa: tanto o financiamento do art. 2º quanto a postergação de segunda etapa do art. 3º, § 2º, são condicionados ao adimplemento de obrigações constituídas com base nos arts. 21 e 22, § 1º, daquela MP, de modo que a MP nº 1.404/2026 funciona como desdobramento setorial e condicionado do regime emergencial anterior.",
+ "secoes": [
+  {
+   "titulo": "Financiamento para capital de giro",
+   "dispositivos": "art. 2º",
+   "abertura": "O art. 2º autoriza a União a conceder financiamentos, no exercício de 2027, destinados a capital de giro, no montante total de até R$ 3.000.000.000,00 (três bilhões de reais), aos prestadores de serviços aéreos regulares. Na prática, cria-se uma linha de liquidez cujo teto global é fixado em lei, mas que não se confunde com dotação orçamentária — os repasses à instituição financeira dependem de disponibilidade orçamentária e financeira (art. 2º, § 8º), o que exigirá previsão e alocação de recursos no orçamento de 2027.",
+   "quadro": [
+    {
+     "aspecto": "Risco",
+     "onde": "§ 1º",
+     "regra": "A operação é desenhada em modelo de risco soberano: o Banco do Brasil S.A. atua apenas como prestador de serviço contratado, e a União assume integralmente o risco das operações."
+    },
+    {
+     "aspecto": "Contratação",
+     "onde": "§ 2º",
+     "regra": "Feita pelo Ministério de Portos e Aeroportos, mediante dispensa de licitação, na forma da legislação aplicável."
+    },
+    {
+     "aspecto": "Garantias",
+     "onde": "§ 3º",
+     "regra": "Vedada a exigência de garantias reais ou fidejussórias, admitida exclusivamente a obrigação pessoal do devedor — mecanismo que afasta a exigência de colateral, mas desloca todo o risco de inadimplência para o Tesouro."
+    },
+    {
+     "aspecto": "Declarações do mutuário",
+     "onde": "§ 4º",
+     "regra": "O acesso é condicionado a declarações de: (i) inexistência de impedimentos de qualquer natureza à contratação, inclusive decorrentes de acordos ou procedimentos judiciais ou extrajudiciais, nacionais ou internacionais; (ii) ter sofrido impactos negativos da alta do combustível; (iii) ter sofrido impactos negativos sobre a capacidade operacional na ausência da linha; e (iv) compatibilidade entre entradas de caixa previstas e obrigações assumidas."
+    },
+    {
+     "aspecto": "Veracidade",
+     "onde": "§ 6º",
+     "regra": "É de exclusiva responsabilidade dos mutuários, e as declarações integram o contrato, conforme atos normativos internos da instituição financeira — o que transfere à empresa o ônus de eventual declaração falsa, sem exigir comprovação documental prévia no texto da MP."
+    },
+    {
+     "aspecto": "Adimplência",
+     "onde": "§ 5º",
+     "regra": "A concessão depende do pagamento integral do financiamento autorizado pelo art. 21 da Medida Provisória nº 1.349, de 7 de abril de 2026, de modo que o novo crédito é acessível apenas a quem quitou a operação emergencial anterior."
+    },
+    {
+     "aspecto": "Condições financeiras",
+     "onde": "§ 7º",
+     "regra": "Taxa, prazo, carência e elegibilidade serão estabelecidos pelo Conselho Monetário Nacional, providência infralegal indispensável para a operacionalização — além do contrato entre o Ministério de Portos e Aeroportos e o Banco do Brasil S.A."
+    }
+   ],
+   "fecho": ""
+  },
+  {
+   "titulo": "Postergação de tarifas de navegação aérea",
+   "dispositivos": "art. 3º",
+   "abertura": "O art. 3º posterga, em caráter excepcional, vencimentos de tarifas de navegação aérea das companhias aéreas nacionais da aviação regular, em duas etapas. Em cada etapa, o montante é apurado pela soma dos valores originalmente devidos nos três meses (§§ 3º e 4º).",
+   "quadro": [
+    {
+     "aspecto": "Primeira etapa",
+     "onde": "§ 1º",
+     "regra": "Obrigações com vencimento em setembro, outubro e novembro de 2026 (movimentos aéreos de julho, agosto e setembro) passam a vencer em 28 de dezembro de 2026."
+    },
+    {
+     "aspecto": "Segunda etapa",
+     "onde": "§ 2º",
+     "regra": "Obrigações com vencimento em janeiro, fevereiro e março de 2027 passam a vencer em 4 de dezembro de 2027, desde que a companhia, cumulativamente: (i) pague as obrigações do § 1º até 28 de dezembro de 2026; e (ii) pague as obrigações do art. 22, § 1º, da Medida Provisória nº 1.349/2026 até 4 de dezembro de 2026 — data coincidente com a da publicação da MP, o que torna esse requisito, na prática, de cumprimento imediato."
+    },
+    {
+     "aspecto": "Fora da postergação",
+     "onde": "§§ 5º e 6º",
+     "regra": "Tarifas devidas a entidades de navegação aérea que não integrem a administração pública federal direta e parcelas de termos de compromisso e confissão de débitos — preserva a receita desses prestadores e evita a renegociação de acordos já formalizados."
+    },
+    {
+     "aspecto": "Recolhimento",
+     "onde": "§ 7º",
+     "regra": "O Poder Executivo federal pode disciplinar, por ato próprio, a forma de recolhimento das tarifas, de modo a segregar as postergadas daquelas devidas a entidades fora da administração direta."
+    }
+   ],
+   "fecho": "O efeito prático é um diferimento de fluxo de caixa de até onze meses para as companhias adimplentes, com o benefício da segunda etapa condicionado à disciplina de pagamento na primeira."
+  },
+  {
+   "titulo": "Redução do IRRF sobre arrendamento de aeronaves",
+   "dispositivos": "arts. 4º e 5º",
+   "abertura": "O art. 4º confere nova redação ao art. 16 da Lei nº 11.371, de 28 de novembro de 2006: fica reduzida a 3% (três por cento) a alíquota do IRRF — para fatos geradores ocorridos até 31 de dezembro de 2027 — na remessa, por fonte situada no País, a pessoa jurídica domiciliada no exterior, a título de contraprestação de contrato de arrendamento mercantil de aeronave ou de motores destinados a aeronaves, celebrado por empresa de transporte aéreo regular, de passageiros ou cargas.\n\nDessa forma, reduz-se o custo tributário da remessa de aluguéis de aeronaves e motores ao exterior, de modo a aliviar o custo operacional das empresas arrendatárias durante a vigência do benefício.",
+   "quadro": [
+    {
+     "aspecto": "Condição",
+     "onde": "§ 1º",
+     "regra": "A alíquota reduzida depende da formalização, pela fonte pagadora domiciliada no País, de termo de compromisso perante a Secretaria Especial da Receita Federal do Brasil, pelo qual se obriga a prestar informações que assegurem a transparência das operações."
+    },
+    {
+     "aspecto": "Regulamentação",
+     "onde": "§ 2º",
+     "regra": "A Receita Federal disciplinará, em ato normativo próprio, o conteúdo do termo, as informações abrangidas, a forma, os prazos e as condições de apresentação — regulamentação infralegal sem a qual o benefício não é operacionalizável."
+    },
+    {
+     "aspecto": "Perda do benefício",
+     "onde": "§ 3º",
+     "regra": "O descumprimento acarreta a perda da alíquota reduzida em relação a todos os pagamentos, créditos, entregas, empregos ou remessas do ano-calendário em que for verificado."
+    },
+    {
+     "aspecto": "Recálculo",
+     "onde": "§ 4º",
+     "regra": "O imposto é recalculado à alíquota de 15% (quinze por cento) ou de 25% (vinte e cinco por cento) — esta para remessas a país com tributação favorecida —, com reajustamento da base de cálculo, quando cabível."
+    },
+    {
+     "aspecto": "Cobrança",
+     "onde": "§ 5º",
+     "regra": "A diferença é exigida da fonte pagadora, acrescida de juros e demais encargos legais."
+    },
+    {
+     "aspecto": "Revogação",
+     "onde": "art. 5º",
+     "regra": "Revoga os incisos II a V do caput do art. 16 da Lei nº 11.371/2006, consolidando a disciplina da redução de alíquota na redação única do novo art. 16."
+    }
+   ],
+   "fecho": ""
+  }
+ ],
+ "leitura": "A MP nº 1.404/2026 amplia, para o transporte aéreo regular, a lógica de socorro financeiro condicionado já presente no Regime Emergencial de Combustíveis da MP nº 1.349/2026 e na série iniciada pela MP nº 1.340/2026, ao exigir que as empresas beneficiárias tenham quitado as obrigações assumidas naquele regime como pressuposto para novos benefícios.\n\nSob o prisma fiscal, a União assume o risco integral de operações de até R$ 3.000.000.000,00 (três bilhões de reais), sem garantias reais ou fidejussórias, e suporta a perda de arrecadação decorrente da alíquota de 3% (três por cento) em substituição às alíquotas ordinárias de 15% (quinze por cento) ou 25% (vinte e cinco por cento), sujeitando-se, quanto à renúncia, às exigências de estimativa de impacto previstas no art. 113 do Ato das Disposições Constitucionais Transitórias.",
+ "regulamentacao": [
+  "resolução do Conselho Monetário Nacional sobre condições financeiras e elegibilidade da linha;",
+  "contratação do Banco do Brasil S.A. pelo Ministério de Portos e Aeroportos;",
+  "disponibilização orçamentária e financeira dos repasses;",
+  "eventual ato do Poder Executivo federal sobre a forma de recolhimento das tarifas de navegação aérea; e",
+  "ato normativo da Secretaria Especial da Receita Federal do Brasil sobre o termo de compromisso e as obrigações de transparência."
+ ],
+ "vigencia": "A Medida Provisória entra em vigor na data de sua publicação. A vigência é escalonada: o art. 6º determina que os arts. 4º e 5º — redução do IRRF e revogações — produzem efeitos a partir de 1º de janeiro de 2027, ao passo que os demais dispositivos (financiamento e postergação de tarifas) vigem desde a data de publicação."
+}

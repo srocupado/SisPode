@@ -714,6 +714,15 @@ Fonte primária: as **APIs públicas do app Infoleg** (cosev / ws-plenario), des
 - `/digest` — radar de imprensa (Fantástico, JN, Profissão Repórter, Globo Rural, Agência Brasil): temas + relevância legislativa + minuta em PDF (assinantes; automático às segundas)
 - `/rodaviva` — resumo da entrevista do Roda Viva (convidado + principais pontos), automático no grupo às terças; transcrição via YouTube com cascata de fallbacks
 
+**Medidas Provisórias** (portado do bot Concierge em 04/12/2026)
+- `/mp 1404` (ou `/mp 1404/2026`) — **nota técnica de Medida Provisória em Word**, para a assessoria revisar e editar. O bot lê a MP no **site do Planalto** (número, ementa, texto e a data de publicação no DOU, que é a do rodapé da página, não a da assinatura), calcula os **prazos** — emendas (6 dias da publicação), sobrestamento (45 dias) e eficácia (60 dias), os dois últimos com a **suspensão no recesso parlamentar** — e redige a nota **na chave de quem pede**. Só no privado; o resultado vai só para quem pediu: o aviso com os prazos, o `.docx` e a **mensagem pronta para o grupo dos deputados**
+- **A nota**: formato da Nota Técnica Analítica — frase-síntese, caixas **Prazos** (com o alerta das emendas), **O que a MP faz** (quadro de eixos) e **Pontos de atenção**, seções *Objetivos* e *Contexto* (com o quadro dos atos correlatos), uma seção numerada com quadro *Aspecto / Onde / Regra* para cada instrumento da MP, *Leitura de conjunto e impacto fiscal* e as caixas **Regulamentação** e **Vigência**. A IA entrega as partes da nota em JSON validado pelo provedor (os três: Gemini, Claude e OpenAI) e o Word é montado a partir delas (`bot/src/mp-docx.js`, sem biblioteca: o arquivo é escrito direto em WordprocessingML). O prompt é o **mesmo do Concierge**, palavra por palavra (`bot/src/mp-prompt.js`); mudança de redação num deve ir para o outro
+- **Rede**: antes da redação há uma pesquisa de contexto na internet, curta — se falhar, a nota sai só com o texto da MP. Se a nota estruturada não sair (erro, resposta vazia ou cortada), a redação é refeita no formato de **cinco parágrafos** e a nota sai em texto corrido, no mesmo visual. Se nem essa sair, o Word vai só com os prazos e a ementa. Em todos esses casos a **legenda do arquivo avisa** o que não saiu e por quê
+- **MP nova (monitor)**: a cada `CRON_MINUTOS` o bot confere no Planalto se existe a MP seguinte à última que conhece — a URL é determinística e a numeração é sequencial, então a conferência não depende de data nem de edição (normal ou extra) do Diário Oficial. Na primeira volta ele só marca o ponto de partida (a última MP publicada), sem anunciar as antigas. Achou MP nova: **aviso com os prazos** ao administrador e a quem ele marcou; só o administrador recebe o botão **Gerar nota técnica**, que redige a nota **na chave dele** e a entrega a ele e à lista. `MP_MONITOR=0` no `.env` desliga o monitor (o `/mp` continua)
+- **"Não sei" não vira "não há"**: só a resposta "página não encontrada" conta como MP inexistente. Rede caída, página de bloqueio com status 200, página de outro número ou a própria última MP conhecida sem responder deixam a conferência **inconclusiva** — nada é dado como checado; se durar mais de 6 horas, o administrador é avisado (e de novo quando voltar). Aviso que não chega ao administrador fica pendente e é refeito; o que não chega a alguém da lista é relatado a ele
+- `/mpdestinos` (admin) — **quem recebe** os avisos e as notas de MP: painel com um botão por usuário autorizado e um para o grupo; tocar marca ou desmarca. O administrador recebe sempre; usuário novo entra desmarcado; quem tem o acesso revogado sai da lista sozinho. A lista fica só na máquina do bot (`bot/dados/mp-destinos.json`)
+- **Fora do escopo, por decisão**: o Inlabs (instável) e o portal do Diário Oficial não são consultados — a fonte é só o Planalto. O Concierge segue fazendo a mesma rotina em paralelo
+
 **Administração**
 - Acesso por allowlist (`/usuarios`, `/revogar`; entrada por palavra-chave ou aprovação do admin); menu de comandos por escopo (autorizados e admin veem comandos extras)
 - `/revisar_msg` — usuários autorizados corrigem, no privado, uma das últimas 5 mensagens que o bot enviou ao grupo (editado in-place; o admin recebe o antes/depois)
@@ -941,7 +950,11 @@ sispode/
 │   ├── bot-congresso-nominal.test.js  # Bot: sessão do CN (órgão 111) só com as nominais — anúncio com o apelido da pauta do Congresso, print "Sessão Conjunta · votos dos deputados", sem simbólicas/ODD/fim; rótulos PLN/VETO do painel; a Câmara tem prioridade e segue como era
 │   ├── bot-auto.test.js    # /auto: liga/desliga gravado; a rotina (painel com a chave do admin, PDF, apelidos, itens do Podemos, resumo, uma vez por sessão); desvios (PDF não publicado, painel ocupado, sem chave, erro); ligação com a convocação e com a extensão
 │   ├── bot-avulsa.test.js  # /avulsa: entrada (link, número), PDF da proposição (Câmara, MPV, Senado recusado), resolução; pauta avulsa não gravada; varredura de órfãs respeita avulsas; PDF sem índice; API do painel usada pelo worker; registro antes de gerar
-│   └── bot-leis-aprovadas.test.js  # Coletor do bot: filtro por legislatura, crédito a coautores, tolerância a falha
+│   ├── bot-leis-aprovadas.test.js  # Coletor do bot: filtro por legislatura, crédito a coautores, tolerância a falha
+│   ├── bot-mp.test.js      # MP: leitura da página real do Planalto (1.404 e 1.382), prazos com recesso, sonda sequencial e o que é "inconclusivo"
+│   ├── bot-mp-docx.test.js # MP: o Word — mesmo corpo que o Concierge, ordem das partes, caixas que quebram entre itens, resposta malformada, pacote .docx
+│   ├── bot-mp-nota.test.js # MP: redação pela IA nos três provedores (pedidos reais, IA dublada), rede para o formato clássico, filtro de meta-processo
+│   └── bot-mp-rotina.test.js  # MP: /mpdestinos, primeira volta sem anunciar as antigas, aviso, botão da nota, falhas relatadas ao admin
 └── bot/                            # Bot do Telegram (Node.js — ver bot/INSTALACAO.md)
     ├── index.js                    # Núcleo: comandos, agente, menu, wiring do monitor
     └── src/
@@ -967,6 +980,11 @@ sispode/
         ├── destaques.js            # Destaques (DTQ) para o monitor
         ├── autoupdate.js           # /update: baixa e valida os arquivos do main
         ├── leisaprovadas.js        # /leisaprovadas: coleta o relatório de Leis aprovadas (item 3.5)
+        ├── mp.js                   # MP: leitura no Planalto, prazos (com recesso), sonda de MP nova, textos do aviso
+        ├── mp-prompt.js            # MP: prompt e esquema da nota (o mesmo texto do bot Concierge)
+        ├── mp-nota.js              # MP: redação pela IA (3 provedores), rede para o formato clássico
+        ├── mp-docx.js              # MP: o Word da nota (WordprocessingML + ZIP, sem biblioteca)
+        ├── mp-rotina.js            # MP: /mpdestinos, monitor, aviso e entrega da nota
         ├── labsmapa.js             # /labsmapa: Labs · Mapa Territorial (zip do TSE, IBGE, emendas)
         ├── ia.js                   # Matriz dos 3 provedores de IA (chave do usuário)
         ├── store.js / firebase.js / config.js / backup.js   # Persistência e config
