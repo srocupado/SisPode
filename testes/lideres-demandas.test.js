@@ -30,7 +30,8 @@ const exportar = ['refDemanda', 'blocoDemandaEmail', 'montarEmailDemandas',
                   'autoriaSemPartido', 'liderDoPodemos', 'mailtoDoEmail', 'historicoEmListas',
                   'separarDemandasRelatorio', '_htmlRelatorioDemandas',
                   'tramiteDemanda', 'linhasTramite', 'situacaoDemanda', 'camposTramiteHTML',
-                  'apensadosDe', 'urgenciaDe', 'linhasConjunto', 'dataApensacao', 'refsDespacho'];
+                  'apensadosDe', 'urgenciaDe', 'linhasConjunto', 'dataApensacao', 'refsDespacho',
+                  'plenarioDoTramite', 'urgenciaDaDemanda', 'relatorPlenarioDaDemanda', 'filtrarDemandas', 'descricaoDoRecorte', 'app'];
 const fn = new Function(...Object.keys(sandbox), `${fonte}\n; return { ${exportar.join(', ')} };`);
 const L = fn(...Object.values(sandbox));
 
@@ -110,9 +111,11 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     ]);
   const l5839 = L.linhasTramite(tr5839);
   ok(l5839.regime === 'Ordinário (Art. 151, III, RICD)', 'regime vem da ficha');
-  ok(l5839.relator === 'Dep. Adriano do Baldy (PP-GO), na CME, desde 11/03/2026', `relator da comissão atual (${l5839.relator})`);
-  ok(l5839.parecer === 'não apresentado na CME', `sem parecer (${l5839.parecer})`);
-  ok(l5839.anteriores === '', 'sem comissões anteriores');
+  // 07/12/2026, a pedido: relator e parecer são SÓ os de Plenário — os de comissão não entram.
+  ok(tr5839.relator.nome === 'Dep. Adriano do Baldy (PP-GO)' && tr5839.orgao === 'CME', 'o fato da comissão continua apurado (a CME e o relator dela)');
+  ok(l5839.relator === 'não designado', `relator de comissão não é relator de Plenário (${l5839.relator})`);
+  ok(l5839.parecer === 'não apresentado', `sem parecer de Plenário (${l5839.parecer})`);
+  ok(l5839.anteriores === '', 'sem pareceres de Plenário anteriores');
 
   // PLP 78/2025: a ficha diz MESA (último ato foi um REQ), mas o projeto está
   // na CTUR, cujo relator saiu; a CDU já aprovou parecer pela rejeição.
@@ -131,9 +134,8 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     ]);
   const l78 = L.linhasTramite(tr78);
   ok(tr78.orgao === 'CTUR', `comissão atual é a CTUR, não a MESA da ficha (${tr78.orgao})`);
-  ok(l78.relator === 'não designado na CTUR — Dep. Vermelho (PP-PR) deixou a relatoria em 22/04/2026', `relator que saiu não conta (${l78.relator})`);
-  ok(l78.parecer === 'não apresentado na CTUR', 'parecer da CDU não passa por parecer da CTUR');
-  ok(l78.anteriores === 'CDU: aprovado em 26/11/2025 (pela rejeição)', `parecer da comissão anterior (${l78.anteriores})`);
+  ok(l78.relator === 'não designado' && l78.parecer === 'não apresentado' && l78.anteriores === '', `relator que saiu da CTUR e parecer aprovado na CDU não aparecem: nada é de Plenário (${l78.relator} | ${l78.parecer} | ${l78.anteriores})`);
+  ok(tr78.anteriores.length === 1 && tr78.anteriores[0].orgao === 'CDU' && tr78.relatorSaiu.nome === 'Dep. Vermelho (PP-PR)', 'os fatos das comissões seguem apurados nos dados');
 
   // PL 3052/2023: relator com ponto no nome, parecer aprovado na CCJC na forma
   // do substitutivo de outra comissão; CCULT antes, com relatores que saíram.
@@ -151,10 +153,9 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     T('2025-11-27', 'CCP', '604', 'Publicação de Proposição', 'Encaminhada à publicação.'),
   ]);
   const l3052 = L.linhasTramite(tr3052);
-  ok(l3052.relator === 'Dep. Dr. Victor Linhalis (PODE-ES), na CCJC, desde 03/11/2025', `nome com ponto inteiro (${l3052.relator})`);
-  ok(l3052.parecer === 'apresentado em 18/11/2025 (pela aprovação, na forma do substitutivo da Comissão de Cultura); aprovado na comissão em 26/11/2025',
-     `conclusão de mérito e aprovação (${l3052.parecer})`);
-  ok(l3052.anteriores === 'CCULT: aprovado em 28/05/2025 (pela aprovação, com substitutivo)', `CCULT anterior (${l3052.anteriores})`);
+  ok(tr3052.relator.nome === 'Dep. Dr. Victor Linhalis (PODE-ES)', `nome com ponto inteiro (${tr3052.relator.nome})`);
+  ok(tr3052.parecer.conclusao === 'pela aprovação, na forma do substitutivo da Comissão de Cultura' && tr3052.parecer.aprovadoEm === '2025-11-26', 'conclusão de mérito e aprovação da CCJC apuradas');
+  ok(l3052.relator === 'não designado' && l3052.parecer === 'não apresentado' && l3052.anteriores === '', 'CCJC e CCULT não são Plenário: as linhas ficam sem relator e sem parecer');
 
   // Parecer que decide mais de uma coisa: vale a conclusão sobre a PRÓPRIA proposição
   // (a primeira de mérito), não a última — que é sobre apensado ou substitutivo de outra
@@ -173,7 +174,7 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
   const l3932 = L.linhasTramite(L.tramiteDemanda({ regime: 'Urgência (Art. 155, RICD)', siglaOrgao: 'PLEN' }, [
     T('2024-11-04', 'PLEN', '196', 'Aprovação de Urgência (154, 155 ou 64 CF)', 'Aprovado o requerimento nº 4402/2024'),
   ]));
-  ok(l3932.relator === 'não designado no Plenário' && l3932.parecer === 'não apresentado no Plenário',
+  ok(l3932.relator === 'não designado' && l3932.parecer === 'não apresentado',
      `sem relator nem parecer no Plenário (${l3932.relator} / ${l3932.parecer})`);
 
   // Parecer de relator que já saiu, ainda não votado, diz de quem é.
@@ -184,14 +185,45 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     T('2026-04-01', 'CFT', '1255', 'Saída de Relator(a) da Comissão - Com Parecer', 'A Relatora, Dep. Ana Silva, deixou de ser membro da Comissão'),
     T('2026-05-01', 'CFT', '320', 'Designação de Relator(a)', 'Designado Relator, Dep. João Souza (PSD-MG).'),
   ]));
-  ok(lSaiu.relator === 'Dep. João Souza (PSD-MG), na CFT, desde 01/05/2026', 'novo relator é o atual');
-  ok(lSaiu.parecer === 'apresentado em 01/03/2026 pela Dep. Ana Silva (PODE-SP) (pela aprovação); ainda não votado na comissão',
-     `parecer do relator anterior leva o nome (${lSaiu.parecer})`);
+  ok(lSaiu.relator === 'não designado' && lSaiu.parecer === 'não apresentado', 'troca de relator numa comissão não chega às linhas');
+
+  // PLENÁRIO: relator designado em Plenário, dois pareceres proferidos (o vigente e o anterior).
+  const trPlen = L.tramiteDemanda({ regime: 'Urgência (Art. 155, RICD)', siglaOrgao: 'PLEN' }, [
+    T('2025-03-10', 'CCJC', '500', 'Recebimento', 'Recebimento pela CCJC.'),
+    T('2025-04-02', 'CCJC', '320', 'Designação de Relator(a)', 'Designado Relator, Dep. Fulano de Tal (PSD-BA).'),
+    T('2025-05-20', 'CCJC', '322', 'Parecer do(a) Relator(a)', 'Parecer do Relator, Dep. Fulano de Tal (PSD-BA), pela aprovação.'),
+    T('2025-05-28', 'CCJC', '336', 'Aprovação do Parecer', 'Aprovado o Parecer.'),
+    T('2026-06-30', 'PLEN', '196', 'Aprovação de Urgência (154, 155 ou 64 CF)', 'Aprovado o requerimento nº 2500/2026'),
+    T('2026-07-01', 'PLEN', '320', 'Designação de Relator(a)', 'Designado Relator, Dep. Aliel Machado (PV-PR).'),
+    T('2026-07-08', 'PLEN', '322', 'Parecer do(a) Relator(a)', 'Parecer proferido em Plenário pelo Relator, Dep. Aliel Machado (PV-PR), pela aprovação, com substitutivo.'),
+    T('2026-12-02', 'PLEN', '322', 'Parecer do(a) Relator(a)', 'Parecer proferido em Plenário pelo Relator, Dep. Aliel Machado (PV-PR), pela aprovação, com substitutivo.'),
+  ]);
+  const lPlen = L.linhasTramite(trPlen);
+  ok(lPlen.relator === 'Dep. Aliel Machado (PV-PR), desde 01/07/2026', `relator designado em Plenário (${lPlen.relator})`);
+  ok(lPlen.parecer === 'proferido em 02/12/2026 (pela aprovação, com substitutivo)', `o parecer de Plenário vigente é o último (${lPlen.parecer})`);
+  ok(lPlen.anteriores === 'proferido em 08/07/2026 pelo Dep. Aliel Machado (PV-PR) (pela aprovação, com substitutivo)', `o anterior é o outro parecer de PLENÁRIO, não o da CCJC (${lPlen.anteriores})`);
+  ok(!/CCJC|Fulano|comiss/i.test(JSON.stringify(lPlen)), 'nada da comissão nas linhas');
+  // parecer de Plenário de quem já não é o relator diz de quem é; relator que saiu é dito
+  const lPlenSaiu = L.linhasTramite(L.tramiteDemanda({ siglaOrgao: 'PLEN' }, [
+    T('2026-02-01', 'PLEN', '320', 'Designação de Relator(a)', 'Designada Relatora, Dep. Ana Silva (PODE-SP).'),
+    T('2026-03-01', 'PLEN', '322', 'Parecer do(a) Relator(a)', 'Parecer da Relatora, Dep. Ana Silva (PODE-SP), pela aprovação.'),
+    T('2026-04-01', 'PLEN', '1255', 'Saída de Relator(a) da Comissão - Com Parecer', 'A Relatora, Dep. Ana Silva, deixou a relatoria')]));
+  ok(lPlenSaiu.relator === 'não designado — Dep. Ana Silva (PODE-SP) deixou a relatoria em 01/04/2026' && lPlenSaiu.parecer === 'proferido em 01/03/2026 pela Dep. Ana Silva (PODE-SP) (pela aprovação)',
+     `relator de Plenário que saiu e o parecer que ele deixou (${lPlenSaiu.relator} | ${lPlenSaiu.parecer})`);
+  // demanda gravada ANTES de 07/12/2026 (sem o campo `plenario`): vale o que o registro antigo diz do Plenário
+  const antigoPlen = { regime: 'Urgência', orgao: 'PLEN', relator: { nome: 'Dep. X (PODE-SP)', desde: '2026-05-05' }, parecer: { data: '2026-05-20', plenario: true, conclusao: 'pela aprovação' },
+    anteriores: [{ orgao: 'CFT', data: '2025-01-01', aprovadoEm: '2025-02-02' }] };
+  const lAnt = L.linhasTramite(antigoPlen);
+  ok(lAnt.relator === 'Dep. X (PODE-SP), desde 05/05/2026' && lAnt.parecer === 'proferido em 20/05/2026 (pela aprovação)' && lAnt.anteriores === '', `registro antigo já no Plenário: relator e parecer de lá, sem a CFT (${lAnt.relator} | ${lAnt.parecer})`);
+  const antigoCom = { regime: 'Ordinário', orgao: 'CCJC', relator: { nome: 'Dep. Y (PL-RJ)', desde: '2026-01-01' }, anteriores: [{ orgao: 'PLEN', plenario: true, data: '2025-11-11' }] };
+  ok(L.linhasTramite(antigoCom).relator === 'não designado' && L.linhasTramite(antigoCom).parecer === 'proferido em 11/11/2025', 'registro antigo em comissão: sem relator de Plenário; o parecer de Plenário que havia aparece');
   const lRegimeVazio = L.linhasTramite(L.tramiteDemanda(null, []));
   ok(lRegimeVazio.regime === 'não informado' && lRegimeVazio.relator === 'não designado', 'sem ficha nem tramitação não quebra');
   ok(L.linhasTramite(undefined) === null, 'demanda antiga (sem tramite) → null');
   ok(L.camposTramiteHTML(undefined, 'x') === '', 'demanda antiga não ganha linhas vazias no cartão/PDF');
-  ok(/Pareceres anteriores: CDU/.test(L.camposTramiteHTML(tr78, 'dem-l', false)), 'PDF/cartão trazem os pareceres anteriores');
+  const htmlPlen = L.camposTramiteHTML(trPlen, 'dem-l', false);
+  ok(/Relator de Plenário: Dep\. Aliel/.test(htmlPlen) && /Parecer de Plenário: proferido em 02\/12\/2026/.test(htmlPlen) && /Pareceres de Plenário anteriores: proferido em 08\/07\/2026/.test(htmlPlen) &&
+     !/Pareceres de Plenário anteriores/.test(L.camposTramiteHTML(tr78, 'dem-l', false)), 'PDF/cartão: os rótulos dizem "de Plenário"; sem parecer anterior de Plenário, sem a linha');
   // Firebase devolve sem null nem lista vazia: campos ausentes são "não há".
   const doFirebase = JSON.parse(JSON.stringify({ ...tr5839, parecer: undefined, anteriores: undefined, relatorSaiu: undefined }));
   ok(JSON.stringify(L.linhasTramite(doFirebase)) === JSON.stringify(l5839), 'campos que o Firebase omite não mudam as linhas');
@@ -258,16 +290,50 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
   const trP = L.linhasTramite({ ...tr5839, doPrincipal: 'PL 23/2026' });
   ok(/\(do principal, PL 23\/2026\)$/.test(trP.relator) && /\(do principal, PL 23\/2026\)$/.test(trP.parecer), 'relator e parecer do apensado dizem que são do principal');
 
+  console.log('\n== filtros da aba: urgência e relator de Plenário, somados ao de atendidas ==');
+  {
+    const D = (id, extra) => ({ id, chave: 'PL ' + id, situacao: 'Aguardando Parecer', ...extra });
+    const comRel = { orgao: 'PLEN', relator: { nome: 'Dep. X', desde: '2026-01-01' } }, semRel = { orgao: 'CCJC', relator: { nome: 'Dep. Y', desde: '2026-01-01' } };
+    const ds = [
+      D('1', { situacao: 'Urgência aprovada (REQ. 10/2026)', tramite: comRel }),
+      D('2', { situacao: 'Urgência aprovada (REQ. 11/2026)', tramite: semRel, atendimento: { rotulo: 'pautado' } }),
+      D('3', { situacao: 'Requerimento de urgência apresentado (REQ n. 12/2026)', tramite: semRel }),
+      D('4', { tramite: trPlen }),                                                                  // sem requerimento, com relator de Plenário
+      D('5', { situacao: 'Tramitando em Conjunto (situação do principal, PL 9/2026)', tramite: semRel,
+               conjunto: { papel: 'apensado', propria: 'Não há requerimento de urgência apresentado.', cadeia: [{ chave: 'PL 9/2026', urgencia: 'Urgência aprovada (REQ. 13/2026)' }] } }),
+      D('6', { conjunto: { papel: 'principal', propria: 'Não há requerimento de urgência apresentado.', outroApensado: { chave: 'PL 8/2026', urgencia: 'Requerimento de urgência apresentado (REQ n. 14/2026)' } } }),   // antiga: sem `tramite`
+      D('7', { atendimento: { rotulo: 'aprovado' }, tramite: comRel }),
+    ];
+    const ids = (...a) => L.filtrarDemandas(ds, ...a).map(d => d.id).join('');
+    ok(ds.map(L.urgenciaDaDemanda).join() === 'aprovada,aprovada,apresentado,sem,aprovada,apresentado,sem', 'urgência de cada demanda: vale o conjunto (aprovada no principal, requerimento num apensado)');
+    ok(ds.map(L.relatorPlenarioDaDemanda).join() === 'true,false,false,true,false,,true', 'relator de Plenário: sim, não, ou sem dado (demanda antiga)');
+    ok(ids('todas', 'todas', 'todos') === '1234567', 'sem filtro: todas');
+    ok(ids('todas', 'aprovada', 'todos') === '125' && ids('todas', 'apresentado', 'todos') === '36' && ids('todas', 'sem', 'todos') === '47', 'os três filtros de urgência');
+    ok(ids('todas', 'todas', 'com') === '147' && ids('todas', 'todas', 'sem') === '235', 'com e sem relator de Plenário — a demanda antiga (6) fica fora dos dois');
+    ok(ids('abertas', 'aprovada', 'todos') === '15' && ids('atendidas', 'aprovada', 'todos') === '2', 'urgência aprovada + só não atendidas / + só atendidas');
+    ok(ids('abertas', 'aprovada', 'com') === '1' && ids('atendidas', 'sem', 'com') === '7' && ids('abertas', 'apresentado', 'sem') === '3' && ids('atendidas', 'apresentado', 'com') === '',
+       'os três juntos: atendimento E urgência E relator');
+    L.app.demFiltro = 'abertas'; L.app.demUrg = 'aprovada'; L.app.demRel = 'com';
+    ok(L.descricaoDoRecorte() === 'só as demandas em aberto, com urgência aprovada, com relator designado em Plenário' && L.filtrarDemandas(ds).map(d => d.id).join('') === '1', 'o recorte da tela em palavras, e o filtro padrão segue a tela');
+    const rel = L._htmlRelatorioDemandas(L.filtrarDemandas(ds), '', [], 'abertas', 'com urgência aprovada, com relator designado em Plenário');
+    ok(/somente demandas em aberto, com urgência aprovada, com relator designado em plenário/.test(rel) && /recorte: com urgência aprovada, com relator designado em Plenário/.test(rel), 'o relatório em PDF diz o recorte inteiro');
+    L.app.demFiltro = 'todas'; L.app.demUrg = 'todas'; L.app.demRel = 'todos';
+    ok(L.descricaoDoRecorte() === '' && !/recorte:/.test(L._htmlRelatorioDemandas(ds, '', [], 'todas')), 'sem filtro: sem aviso de recorte');
+    const html = fs.readFileSync(path.join(__dirname, '..', 'lideres.html'), 'utf8');
+    ok(/id="dem-urg"[\s\S]*?value="aprovada"[\s\S]*?value="apresentado"[\s\S]*?value="sem"/.test(html) && /id="dem-rel"[\s\S]*?value="com"[\s\S]*?value="sem"/.test(html) &&
+       /getElementById\('dem-urg'\)\?\.addEventListener/.test(fonte) && /getElementById\('dem-rel'\)\?\.addEventListener/.test(fonte), 'a tela tem as duas listas de filtro, ligadas');
+  }
+
   console.log('\n== e-mail com regime, relator e parecer ==');
   const blocoTr = L.blocoDemandaEmail({ ...dA, tramite: tr78 });
   ok(blocoTr === [
     '•\tPL 3932/2024', 'Autoria: Romero Rodrigues', `Ementa: ${dA.ementa}`, 'Situação: Urgência aprovada.',
     'Regime de tramitação: Prioridade (Art. 151, II, RICD).',
-    'Relator: não designado na CTUR — Dep. Vermelho (PP-PR) deixou a relatoria em 22/04/2026.',
-    'Parecer: não apresentado na CTUR.',
-    'Pareceres anteriores: CDU: aprovado em 26/11/2025 (pela rejeição).'].join('\n'),
+    'Relator de Plenário: não designado.',
+    'Parecer de Plenário: não apresentado.'].join('\n'),
     'bloco ganha as linhas depois da situação, com ponto final');
-  ok(!L.blocoDemandaEmail({ ...dA, tramite: tr5839 }).includes('Pareceres anteriores'), 'sem comissão anterior, sem a linha');
+  ok(L.blocoDemandaEmail({ ...dA, tramite: trPlen }).endsWith('Relator de Plenário: Dep. Aliel Machado (PV-PR), desde 01/07/2026.\nParecer de Plenário: proferido em 02/12/2026 (pela aprovação, com substitutivo).\nPareceres de Plenário anteriores: proferido em 08/07/2026 pelo Dep. Aliel Machado (PV-PR) (pela aprovação, com substitutivo).'),
+     'e-mail com relator e pareceres de Plenário');
 
   console.log('\n== historicoEmListas: a demanda entrou em lista do sistema 1? ==');
   const reunioes = [
@@ -357,7 +423,7 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
   ok(fatos.tramite && /\(Art\. \d+/.test(fatos.tramite.regime), `regime da ficha veio (${fatos.tramite?.regime})`);
   const lf = L.linhasTramite(fatos.tramite);
   ok(lf && lf.relator && lf.parecer, `relator e parecer em frase (${lf?.relator} | ${lf?.parecer})`);
-  ok(/CDU: aprovado em 26\/11\/2025/.test(lf?.anteriores || ''), `parecer da CDU nas anteriores (${lf?.anteriores})`);
+  ok(!/CDU|CTUR/.test(JSON.stringify(lf)) && (fatos.tramite.anteriores || []).some(a => a.orgao === 'CDU'), `as linhas não citam comissão; o parecer da CDU segue nos dados (${lf?.anteriores})`);
 
   console.log('\n== conjunto pela API real (PL 1820/2023 e PL 101/2026) ==');
   const f1820 = await L.fatosDaDemanda(L.refDemanda('PL 1820/2023'));
