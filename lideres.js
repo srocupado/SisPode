@@ -155,8 +155,11 @@ function registrarEventos() {
   // Os dois checkboxes se excluem: marcar um desmarca o outro (definirFiltroDemandas).
   document.getElementById('dem-so-abertas')?.addEventListener('change', e =>
     definirFiltroDemandas(e.target.checked ? 'abertas' : 'todas'));
-  document.getElementById('dem-urg')?.addEventListener('change', e => { app.demUrg = e.target.value; renderizarDemandas(); });
-  document.getElementById('dem-rel')?.addEventListener('change', e => { app.demRel = e.target.value; renderizarDemandas(); });
+  // Urgência e relator de Plenário: caixas que se excluem DENTRO do grupo e se somam entre grupos.
+  document.querySelectorAll('[data-dem-urg]').forEach(el => el.addEventListener('change', e =>
+    definirFiltroGrupo('urg', e.target.checked ? e.target.dataset.demUrg : 'todas')));
+  document.querySelectorAll('[data-dem-rel]').forEach(el => el.addEventListener('change', e =>
+    definirFiltroGrupo('rel', e.target.checked ? e.target.dataset.demRel : 'todos')));
   document.getElementById('dem-so-atendidas')?.addEventListener('change', e =>
     definirFiltroDemandas(e.target.checked ? 'atendidas' : 'todas'));
   document.getElementById('btn-rel-gerar').addEventListener('click', gerarRelatorioDemandas);
@@ -3912,8 +3915,22 @@ function descricaoDoRecorte() {
 
 function limparFiltrosDemandas() {
   app.demUrg = 'todas'; app.demRel = 'todos';
-  for (const id of ['dem-urg', 'dem-rel']) { const el = document.getElementById(id); if (el) el.selectedIndex = 0; }
+  sincronizarCaixasDeGrupo();
   definirFiltroDemandas('todas');
+}
+
+/** Marca, em cada grupo, só a caixa do valor em vigor (nenhuma = sem filtro naquele grupo). */
+function sincronizarCaixasDeGrupo() {
+  document.querySelectorAll('[data-dem-urg]').forEach(el => { el.checked = el.dataset.demUrg === app.demUrg; });
+  document.querySelectorAll('[data-dem-rel]').forEach(el => { el.checked = el.dataset.demRel === app.demRel; });
+}
+
+/** Define o filtro de urgência ('urg') ou de relator de Plenário ('rel'); uma opção por grupo. */
+function definirFiltroGrupo(grupo, valor) {
+  if (grupo === 'urg') app.demUrg = FILTROS_URGENCIA[valor] ? valor : 'todas';
+  else app.demRel = FILTROS_RELATOR[valor] ? valor : 'todos';
+  sincronizarCaixasDeGrupo();
+  renderizarDemandas();
 }
 
 /** Define o filtro ('todas' | 'abertas' | 'atendidas') e mantém os dois checkboxes em sincronia. */

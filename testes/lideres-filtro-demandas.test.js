@@ -125,6 +125,30 @@ const cb = () => document.getElementById('dem-so-abertas');
   ok(itens.length === 2 && !itens.some(g => /Nely/.test(g)), `o modal só oferece deputados com demanda no recorte (${itens.join(', ')})`);
   ok(/só as demandas atendidas/.test(document.getElementById('rel-recorte').textContent), 'e avisa que o relatório segue o filtro');
 
+  console.log('\n== caixas de urgência e de relator de Plenário ==');
+  av(`limparFiltrosDemandas(); app.demandas[0].situacao = 'Pronta para Pauta'; app.demandas[0].tramite = { plenario: { relator: { nome: 'Dep. X', desde: '2026-07-01' } } };
+      app.demandas[2].tramite = { plenario: { relator: null } }; renderizarDemandas()`);
+  const cx = id => document.getElementById(id);
+  const marca = (id, v) => { cx(id).checked = v; cx(id).dispatchEvent(new Event('change')); };
+  ok(['dem-urg-aprovada', 'dem-urg-apresentado', 'dem-urg-sem', 'dem-rel-com', 'dem-rel-sem'].every(id => cx(id) && cx(id).type === 'checkbox' && !cx(id).checked),
+     'as cinco caixas existem e começam desmarcadas');
+  ok([...document.querySelectorAll('.dem-filtro-titulo')].map(e => e.textContent).join('|') === 'Atendimento|Urgência|Relator de Plenário', 'cada grupo tem o seu título');
+  marca('dem-urg-sem', true);
+  ok(av('app.demUrg') === 'sem', 'marcar "Sem requerimento" liga o filtro de urgência');
+  marca('dem-urg-apresentado', true);
+  ok(av('app.demUrg') === 'apresentado' && !cx('dem-urg-sem').checked && cx('dem-urg-apresentado').checked, 'no mesmo grupo, marcar uma desmarca a outra');
+  marca('dem-rel-com', true);
+  ok(av('app.demRel') === 'com' && cx('dem-urg-apresentado').checked, 'grupos diferentes se somam (urgência continua marcada)');
+  ok(cartoes().join(',') === av(`filtrarDemandas(app.demandas, 'todas', 'apresentado', 'com').map(d => d.chave).join(',')`), 'a lista mostra o recorte dos dois grupos');
+  marca('dem-urg-apresentado', false);
+  ok(av('app.demUrg') === 'todas' && cartoes().join(',') === 'PL 1/2025', `desmarcar tira só aquele grupo; fica o relator de Plenário (${cartoes().join(', ')})`);
+  marca('dem-rel-sem', true);
+  ok(av('app.demRel') === 'sem' && !cx('dem-rel-com').checked && cartoes().join(',') === 'PL 3/2025', `"Sem relator" troca a escolha do grupo (${cartoes().join(', ')})`);
+  cbAt().checked = true; cbAt().dispatchEvent(new Event('change'));
+  ok(cx('dem-rel-sem').checked && cartoes().length === 0, 'e soma com "Só atendidas" (nenhuma atendida sem relator)');
+  av('limparFiltrosDemandas()');
+  ok(!cx('dem-rel-sem').checked && !cbAt().checked && cartoes().length === 5, 'limpar os filtros desmarca tudo e volta às 5');
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
