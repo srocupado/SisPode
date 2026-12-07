@@ -50,6 +50,8 @@ let app = {
   config: { provedor: 'gemini', apiKey: '', modelo: 'gemini-2.5-flash' },
   sistema:  'analise',  // aba ativa: analise | demandas | email
   demandas: [],         // sistema 2 — registro de demandas (Firebase)
+  demUrg: 'todas',      // filtro de urgência: 'todas' | 'aprovada' | 'apresentado' | 'sem' (soma-se ao de atendimento)
+  demRel: 'todos',      // filtro de relator de Plenário: 'todos' | 'com' | 'sem'
   demFiltro: 'todas',   // filtro das demandas: 'todas' | 'abertas' | 'atendidas' — começa SEMPRE em 'todas' (não é lembrado)
   selEmail: new Set(),  // sistema 3 — ids das demandas marcadas p/ e-mail
 };
@@ -153,6 +155,8 @@ function registrarEventos() {
   // Os dois checkboxes se excluem: marcar um desmarca o outro (definirFiltroDemandas).
   document.getElementById('dem-so-abertas')?.addEventListener('change', e =>
     definirFiltroDemandas(e.target.checked ? 'abertas' : 'todas'));
+  document.getElementById('dem-urg')?.addEventListener('change', e => { app.demUrg = e.target.value; renderizarDemandas(); });
+  document.getElementById('dem-rel')?.addEventListener('change', e => { app.demRel = e.target.value; renderizarDemandas(); });
   document.getElementById('dem-so-atendidas')?.addEventListener('change', e =>
     definirFiltroDemandas(e.target.checked ? 'atendidas' : 'todas'));
   document.getElementById('btn-rel-gerar').addEventListener('click', gerarRelatorioDemandas);
@@ -3419,11 +3423,44 @@ function tramiteDemanda(status, trams) {
     .filter(a => a.parecer)
     .map(a => ({ orgao: a.orgao, ...a.parecer }));
 
+  // PLENÁRIO (07/12/2026): relator e pareceres do Plenário, esteja o projeto onde
+  // estiver — é o que a aba Demandas mostra e filtra. Todos os pareceres ali
+  // proferidos entram: o último é o vigente, os demais são os anteriores.
+  const fp = fases.get('PLEN');
+  let plenario = null;
+  if (fp) {
+    const p = { relator: null, relatorSaiu: null, parecer: parecerDe(fp), anteriores: [] };
+    const id = fp.designacoes[fp.designacoes.length - 1];
+    if (id !== undefined) {
+      const t = lista[id];
+      const nome = _deputadoDoDespacho(t.despacho);
+      const saida = fp.saidas.find(i => i > id);
+      if (saida === undefined) p.relator = { nome, desde: _dia(t), relatora: /relatora/i.test(t.despacho || '') };
+      else p.relatorSaiu = { nome, em: _dia(lista[saida]) };
+    }
+    p.anteriores = fp.pareceres.slice(0, -1).map(i => ({
+      data: _dia(lista[i]), relator: _deputadoDoDespacho(lista[i].despacho),
+      relatora: /relatora/i.test(lista[i].despacho || ''), conclusao: _conclusaoParecer(lista[i].despacho),
+    }));
+    plenario = p;
+  }
+
   return {
     regime: String(status?.regime || '').trim(),
     orgao: atual?.orgao || '',
-    relator, relatorSaiu, parecer, anteriores,
+    relator, relatorSaiu, parecer, anteriores, plenario,
   };
+}
+
+/** Relator e pareceres de PLENÁRIO de um `tramite`. O gravado antes de
+ *  07/12/2026 não tem o campo `plenario`: aí vale o que ele diz do Plenário
+ *  (a fase atual, se for o Plenário, ou o parecer de Plenário entre os
+ *  anteriores). O Firebase não guarda null nem lista vazia. */
+function plenarioDoTramite(tr) {
+  if (!tr) return null;
+  if (tr.plenario) return { relator: tr.plenario.relator || null, relatorSaiu: tr.plenario.relatorSaiu || null, parecer: tr.plenario.parecer || null, anteriores: tr.plenario.anteriores || [] };
+  if (tr.orgao === 'PLEN') return { relator: tr.relator || null, relatorSaiu: tr.relatorSaiu || null, parecer: tr.parecer || null, anteriores: [] };
+  return { relator: null, relatorSaiu: null, parecer: (tr.anteriores || []).find(a => a.plenario) || null, anteriores: [] };
 }
 
 /** Os fatos de tramiteDemanda em frases, as mesmas no cartão, no PDF e no
@@ -3432,41 +3469,28 @@ function tramiteDemanda(status, trams) {
  *  vazia — campo ausente é tratado como "não há". */
 function linhasTramite(tr) {
   if (!tr) return null;
-  // Comissão especial tem sigla de proposição ("PL233823") — dizer o nome.
-  const no = tr.orgao === 'PLEN' ? 'no Plenário'
-    : /^[A-Z]+\d{5,}$/.test(tr.orgao || '') ? 'na comissão especial'
-    : tr.orgao ? `na ${tr.orgao}` : '';
+  // Só o PLENÁRIO (07/12/2026, a pedido): relator designado em Plenário e
+  // pareceres proferidos em Plenário. Relator e parecer de comissão não entram.
+  const pl = plenarioDoTramite(tr);
   let relator;
-  if (tr.relator) {
-    relator = `${tr.relator.nome || 'designado'}${tr.orgao ? `, ${no}` : ''}, desde ${dataBR(tr.relator.desde)}`;
-  } else if (tr.relatorSaiu) {
-    relator = `não designado${tr.orgao ? ` ${no}` : ''} — ${tr.relatorSaiu.nome || 'o relator anterior'} deixou a relatoria em ${dataBR(tr.relatorSaiu.em)}`;
-  } else {
-    relator = `não designado${tr.orgao ? ` ${no}` : ''}`;
-  }
+  if (pl.relator) relator = `${pl.relator.nome || 'designado'}, desde ${dataBR(pl.relator.desde)}`;
+  else if (pl.relatorSaiu) relator = `não designado — ${pl.relatorSaiu.nome || 'o relator anterior'} deixou a relatoria em ${dataBR(pl.relatorSaiu.em)}`;
+  else relator = 'não designado';
   const frase = (p, comRelator) => {
-    let f = p.plenario ? `proferido em Plenário em ${dataBR(p.data)}` : `apresentado em ${dataBR(p.data)}`;
+    let f = `proferido em ${dataBR(p.data)}`;
     if (comRelator && p.relator) f += ` ${p.relatora ? 'pela' : 'pelo'} ${p.relator}`;
     if (p.conclusao) f += ` (${p.conclusao})`;
-    if (p.aprovadoEm) f += `; aprovado na comissão em ${dataBR(p.aprovadoEm)}`;
-    else if (p.rejeitadoEm) f += `; rejeitado na comissão em ${dataBR(p.rejeitadoEm)}`;
-    else if (!p.plenario) f += '; ainda não votado na comissão';
     return f;
   };
   let parecer;
-  if (tr.parecer) {
+  if (pl.parecer) {
     // Parecer de quem já não é o relator diz de quem é — senão parece do atual.
-    const outro = !tr.relator || (tr.parecer.relator && tr.relator.nome !== tr.parecer.relator);
-    parecer = frase(tr.parecer, outro);
+    const outro = !pl.relator || (pl.parecer.relator && pl.relator.nome !== pl.parecer.relator);
+    parecer = frase(pl.parecer, outro);
   } else {
-    parecer = `não apresentado${tr.orgao ? ` ${no}` : ''}`;
+    parecer = 'não apresentado';
   }
-  const anteriores = (tr.anteriores || []).map(a => {
-    if (a.plenario) return `PLEN: proferido em ${dataBR(a.data)}`;
-    if (a.aprovadoEm) return `${a.orgao}: aprovado em ${dataBR(a.aprovadoEm)}${a.conclusao ? ` (${a.conclusao})` : ''}`;
-    if (a.rejeitadoEm) return `${a.orgao}: rejeitado em ${dataBR(a.rejeitadoEm)}`;
-    return `${a.orgao}: apresentado em ${dataBR(a.data)}, não votado`;
-  }).join('; ');
+  const anteriores = pl.anteriores.map(a => frase(a, true)).join('; ');
   // Apensado: relator e parecer são os do principal — e é preciso dizê-lo.
   if (tr.doPrincipal) {
     relator += ` (do principal, ${tr.doPrincipal})`;
@@ -3495,9 +3519,9 @@ function camposTramiteHTML(tr, classe, negrito = true) {
   if (!l) return '';
   const v = x => negrito ? `<b>${esc(x)}</b>` : esc(x);
   return `<div class="${classe}">Regime de tramitação: ${v(l.regime)}</div>
-    <div class="${classe}">Relator: ${v(l.relator)}</div>
-    <div class="${classe}">Parecer: ${v(l.parecer)}</div>${l.anteriores
-      ? `\n    <div class="${classe}">Pareceres anteriores: ${esc(l.anteriores)}</div>` : ''}`;
+    <div class="${classe}">Relator de Plenário: ${v(l.relator)}</div>
+    <div class="${classe}">Parecer de Plenário: ${v(l.parecer)}</div>${l.anteriores
+      ? `\n    <div class="${classe}">Pareceres de Plenário anteriores: ${esc(l.anteriores)}</div>` : ''}`;
 }
 
 // ---------- Tramitação em conjunto (regra fixa, não IA) ----------
@@ -3842,10 +3866,54 @@ const ordemPorNome = (a, b) =>
   a.replace(/^Deputad[oa] /, '').localeCompare(b.replace(/^Deputad[oa] /, ''), 'pt-BR');
 
 /** O filtro em vigor aplicado a uma lista de demandas. */
-function filtrarDemandas(ds, filtro = app.demFiltro) {
-  if (filtro === 'abertas')   return ds.filter(d => !d.atendimento);
-  if (filtro === 'atendidas') return ds.filter(d => d.atendimento);
-  return ds;
+/** A urgência da proposição da demanda: 'aprovada' | 'apresentado' | 'sem'.
+ *  Vale o CONJUNTO: urgência aprovada (ou requerimento apresentado) na própria
+ *  proposição, no principal ou num apensado. Sai do que já está gravado na
+ *  demanda (a situação e a tramitação em conjunto) — sem consulta à Câmara. */
+function urgenciaDaDemanda(d) {
+  const cj = d.conjunto || {};
+  const frases = [d.situacao, cj.propria, ...(cj.cadeia || []).map(c => c.urgencia), cj.outroApensado?.urgencia].map(x => String(x || ''));
+  if (frases.some(f => /^Urgência aprovada/.test(f))) return 'aprovada';
+  if (frases.some(f => /^Requerimento de urgência apresentado/.test(f))) return 'apresentado';
+  return 'sem';
+}
+
+/** Há relator designado em Plenário? true | false | null (demanda registrada
+ *  antes de o sistema guardar relator e parecer: só o ↻ diz). */
+function relatorPlenarioDaDemanda(d) {
+  const pl = plenarioDoTramite(d.tramite);
+  return pl ? !!pl.relator : null;
+}
+
+const FILTROS_URGENCIA = { aprovada: 'com urgência aprovada', apresentado: 'com requerimento de urgência apresentado', sem: 'sem requerimento de urgência' };
+const FILTROS_RELATOR = { com: 'com relator designado em Plenário', sem: 'sem relator designado em Plenário' };
+
+/** O recorte da tela: atendimento ('todas' | 'abertas' | 'atendidas') E urgência
+ *  E relator de Plenário. Os três se somam; demanda sem o dado do relator
+ *  fica fora de qualquer recorte de relator. */
+function filtrarDemandas(ds, filtro = app.demFiltro, urg = app.demUrg, rel = app.demRel) {
+  return ds.filter(d => {
+    if (filtro === 'abertas' && d.atendimento) return false;
+    if (filtro === 'atendidas' && !d.atendimento) return false;
+    if (FILTROS_URGENCIA[urg] && urgenciaDaDemanda(d) !== urg) return false;
+    if (FILTROS_RELATOR[rel]) {
+      const r = relatorPlenarioDaDemanda(d);
+      if (r === null || r !== (rel === 'com')) return false;
+    }
+    return true;
+  });
+}
+
+/** O recorte em palavras ("só as demandas em aberto, com urgência aprovada"); '' = sem filtro. */
+function descricaoDoRecorte() {
+  return [{ abertas: 'só as demandas em aberto', atendidas: 'só as demandas atendidas' }[app.demFiltro], FILTROS_URGENCIA[app.demUrg], FILTROS_RELATOR[app.demRel]]
+    .filter(Boolean).join(', ');
+}
+
+function limparFiltrosDemandas() {
+  app.demUrg = 'todas'; app.demRel = 'todos';
+  for (const id of ['dem-urg', 'dem-rel']) { const el = document.getElementById(id); if (el) el.selectedIndex = 0; }
+  definirFiltroDemandas('todas');
 }
 
 /** Define o filtro ('todas' | 'abertas' | 'atendidas') e mantém os dois checkboxes em sincronia. */
@@ -3880,10 +3948,14 @@ function renderizarDemandas() {
   // Com filtro ligado, deputado sem nenhuma demanda no recorte sai da lista.
   const nomes = [...grupos.keys()].sort(ordemPorNome).filter(n => filtrarDemandas(grupos.get(n)).length);
   const ocultas = app.demandas.length - filtrarDemandas(app.demandas).length;
-  const vazioFiltro = {
+  const soAtendimento = app.demUrg === 'todas' && app.demRel === 'todos';
+  const recorte = descricaoDoRecorte();
+  const vazioFiltro = soAtendimento ? {
     abertas:   `Nenhuma demanda em aberto — todas as ${app.demandas.length} registradas foram atendidas.`,
     atendidas: `Nenhuma demanda atendida ainda — as ${app.demandas.length} registradas estão em aberto.`,
-  }[filtro];
+  }[filtro] : `Nenhuma das ${app.demandas.length} demandas registradas está neste recorte (${recorte}).`;
+  // Com o filtro de relator ligado, demanda antiga (sem relator e parecer gravados) não entra — e isso é dito.
+  const semDado = app.demRel !== 'todos' ? app.demandas.filter(d => relatorPlenarioDaDemanda(d) === null).length : 0;
 
   side.innerHTML = nomes.length ? nomes.map(n => {
     const ds = grupos.get(n);
@@ -3892,7 +3964,7 @@ function renderizarDemandas() {
       <span>${esc(n.replace(/^Deputad[oa] /, ''))}</span>
       <span class="qtd"><b>${abertasDe(ds).length}</b> / ${ds.length}</span>
     </div>`;
-  }).join('') : `<div class="empty-state"><p>${filtro === 'atendidas' ? 'Nenhuma demanda atendida' : 'Nenhuma demanda em aberto'}</p></div>`;
+  }).join('') : `<div class="empty-state"><p>${!soAtendimento ? 'Nenhuma demanda neste recorte' : filtro === 'atendidas' ? 'Nenhuma demanda atendida' : 'Nenhuma demanda em aberto'}</p></div>`;
   side.querySelectorAll('.dem-side-dep').forEach(el => el.addEventListener('click', () => {
     document.querySelector(`.dem-grupo[data-grupo="${cssEscape(el.dataset.grupo)}"]`)
       ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -3902,9 +3974,12 @@ function renderizarDemandas() {
   // demandas, e quem esquece que ligou acha que o deputado tem menos pedidos.
   const oculto = filtro === 'abertas' ? `${ocultas} demanda(s) atendida(s) estão ocultas`
                                       : `${ocultas} demanda(s) em aberto estão ocultas`;
-  const aviso = filtro !== 'todas' && ocultas
-    ? `<div class="dem-aviso-filtro">Filtro ligado: ${oculto}. O relatório em PDF segue o filtro. <a data-mostrar-todas>Mostrar todas</a></div>`
-    : '';
+  const aviso = !recorte ? ''
+    : soAtendimento
+      ? (ocultas ? `<div class="dem-aviso-filtro">Filtro ligado: ${oculto}. O relatório em PDF segue o filtro. <a data-mostrar-todas>Mostrar todas</a></div>` : '')
+      : `<div class="dem-aviso-filtro">Filtros ligados (${esc(recorte)}): ${app.demandas.length - ocultas} de ${app.demandas.length} demandas no recorte.` +
+        (semDado ? ` ${semDado} demanda(s) antiga(s) ficam de fora por não terem o relator registrado — o ↻ do cartão busca na Câmara.` : '') +
+        ' O relatório em PDF segue o filtro. <a data-mostrar-todas>Mostrar todas</a></div>';
   wrap.innerHTML = aviso + (nomes.length
     ? nomes.map(n => `
     <div class="dem-grupo" data-grupo="${esc(n)}">
@@ -3912,7 +3987,7 @@ function renderizarDemandas() {
       ${filtrarDemandas(grupos.get(n)).map(cardDemandaHTML).join('')}
     </div>`).join('')
     : `<div class="empty-state"><p>${vazioFiltro}</p></div>`);
-  wrap.querySelector('[data-mostrar-todas]')?.addEventListener('click', () => definirFiltroDemandas('todas'));
+  wrap.querySelector('[data-mostrar-todas]')?.addEventListener('click', limparFiltrosDemandas);
 
   wrap.querySelectorAll('[data-acao]').forEach(btn => btn.addEventListener('click', () => {
     const d = app.demandas.find(x => x.id === btn.dataset.id);
@@ -4114,12 +4189,13 @@ function _blocoRelatorioHTML(d, reunioes) {
 // O relatório é organizado POR DEPUTADO (pedido do usuário): cada um com o
 // próprio placar e, dentro, "Em aberto" antes de "Atendidas" — é o que cobra
 // ação na conversa com o gabinete.
-function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'todas') {
+function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'todas', outrosFiltros = '') {
   const { abertas, atendidas } = separarDemandasRelatorio(demandas);
   // Relatório recortado pelo filtro da tela diz que é recorte, no título e na
   // linha de totais — senão "Demandas de Deputados" com só as atendidas passa
   // por ser o quadro completo.
-  const rotRecorte = { abertas: 'Somente demandas em aberto', atendidas: 'Somente demandas atendidas' }[recorte] || '';
+  // `outrosFiltros`: os filtros de urgência e de relator de Plenário, em palavras ("com urgência aprovada").
+  const rotRecorte = [{ abertas: 'Somente demandas em aberto', atendidas: 'Somente demandas atendidas' }[recorte] || (outrosFiltros ? 'Somente demandas' : ''), outrosFiltros].filter(Boolean).join(', ');
   const grupos = new Map();
   for (const d of demandas || []) {
     const g = grupoDemanda(d);
@@ -4173,7 +4249,7 @@ function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'toda
     <div class="meta">Relatório de ${hoje} · ${nomes.length} deputado(s) · ${
       recorte === 'abertas' ? `${abertas.length} em aberto (as atendidas não entram neste relatório)`
       : recorte === 'atendidas' ? `${atendidas.length} atendida(s) (as em aberto não entram neste relatório)`
-      : `${abertas.length} em aberto · ${atendidas.length} atendida(s)`}</div>
+      : `${abertas.length} em aberto · ${atendidas.length} atendida(s)`}${outrosFiltros ? ` · recorte: ${esc(outrosFiltros)}` : ''}</div>
     ${secoes || '<p class="vazio">Nenhuma demanda selecionada.</p>'}
     <div class="ft">Documento produzido pela Assessoria Técnica da Liderança do Podemos na Câmara dos Deputados</div>
   </body></html>`;
@@ -4185,17 +4261,16 @@ function abrirModalRelatorio() {
   // O relatório segue o filtro da tela: só entram os deputados com demanda no
   // recorte, e o modal diz qual recorte é antes de gerar.
   const noRecorte = filtrarDemandas(app.demandas);
-  if (!noRecorte.length) return mostrarToast(app.demFiltro === 'atendidas'
-    ? 'Nenhuma demanda atendida para o relatório.' : 'Nenhuma demanda em aberto para o relatório.', 'erro');
+  if (!noRecorte.length) return mostrarToast(app.demUrg !== 'todas' || app.demRel !== 'todos' ? 'Nenhuma demanda neste recorte para o relatório.'
+    : app.demFiltro === 'atendidas' ? 'Nenhuma demanda atendida para o relatório.' : 'Nenhuma demanda em aberto para o relatório.', 'erro');
   const grupos = new Map();
   for (const d of noRecorte) {
     const g = grupoDemanda(d);
     grupos.set(g, (grupos.get(g) || 0) + 1);
   }
   const rec = document.getElementById('rel-recorte');
-  if (rec) rec.innerHTML = app.demFiltro === 'todas' ? ''
-    : `<div class="rel-recorte">O relatório segue o filtro da tela: <b>${app.demFiltro === 'abertas'
-        ? 'só as demandas em aberto' : 'só as demandas atendidas'}</b>. Para o relatório completo, desmarque o filtro.</div>`;
+  if (rec) rec.innerHTML = !descricaoDoRecorte() ? ''
+    : `<div class="rel-recorte">O relatório segue o filtro da tela: <b>${esc(descricaoDoRecorte())}</b>. Para o relatório completo, desligue os filtros.</div>`;
   document.getElementById('rel-deputados').innerHTML =
     [...grupos.keys()].sort(ordemPorNome).map(n => `
       <label class="email-side-item">
@@ -4222,7 +4297,8 @@ async function gerarRelatorioDemandas() {
   const logoDataUrl = await carregarLogoDataUrl();
   if (win.closed) return;
   win.document.open();
-  win.document.write(_htmlRelatorioDemandas(selecionadas, logoDataUrl, _reunioesCache, recorte));
+  win.document.write(_htmlRelatorioDemandas(selecionadas, logoDataUrl, _reunioesCache, recorte,
+    [FILTROS_URGENCIA[app.demUrg], FILTROS_RELATOR[app.demRel]].filter(Boolean).join(', ')));
   win.document.close();
 
   let impresso = false;
@@ -4272,9 +4348,9 @@ function blocoDemandaEmail(d) {
   const tr = linhasTramite(d.tramite);
   if (tr) {
     linhas.push(`Regime de tramitação: ${ponto(tr.regime)}`,
-                `Relator: ${ponto(tr.relator)}`,
-                `Parecer: ${ponto(tr.parecer)}`);
-    if (tr.anteriores) linhas.push(`Pareceres anteriores: ${ponto(tr.anteriores)}`);
+                `Relator de Plenário: ${ponto(tr.relator)}`,
+                `Parecer de Plenário: ${ponto(tr.parecer)}`);
+    if (tr.anteriores) linhas.push(`Pareceres de Plenário anteriores: ${ponto(tr.anteriores)}`);
   }
   return linhas.join('\n');
 }

@@ -261,6 +261,7 @@
        filtro ligado de passar despercebido (ele esconde demandas). */
     .dem-filtro { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); cursor: pointer; user-select: none; }
     .dem-filtro input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+    .dem-filtro-sel { width: 100%; font: inherit; font-size: 12.5px; color: var(--text); background: var(--surface, transparent); border: 1px solid var(--border-soft); border-radius: 6px; padding: 4px 6px; }
     .dem-filtro-side { padding: 6px 8px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border-soft);
       display: flex; flex-direction: column; gap: 7px; }
     .rel-recorte { font-size: 12px; margin: 0 0 10px; padding: 7px 10px; border-left: 3px solid var(--accent);
@@ -375,6 +376,17 @@
         <div class="dem-filtro-side">
           <label class="dem-filtro" title="Esconde as demandas já marcadas como atendidas"><input type="checkbox" id="dem-so-abertas"> Só não atendidas</label>
           <label class="dem-filtro" title="Esconde as demandas em aberto — útil para o relatório do que já foi atendido"><input type="checkbox" id="dem-so-atendidas"> Só atendidas</label>
+          <select id="dem-urg" class="dem-filtro-sel" title="Filtra pela urgência da proposição (vale o conjunto: a própria, o principal ou um apensado). Soma-se ao filtro de atendidas.">
+            <option value="todas">Urgência: todas</option>
+            <option value="aprovada">Urgência aprovada</option>
+            <option value="apresentado">Requerimento apresentado</option>
+            <option value="sem">Sem requerimento</option>
+          </select>
+          <select id="dem-rel" class="dem-filtro-sel" title="Filtra pelas proposições com (ou sem) relator designado em Plenário. Soma-se aos demais filtros.">
+            <option value="todos">Relator de Plenário: todos</option>
+            <option value="com">Com relator de Plenário</option>
+            <option value="sem">Sem relator de Plenário</option>
+          </select>
         </div>
         <div id="dem-lista-deputados">
           <div class="empty-state"><p>Nenhuma demanda registrada</p></div>
