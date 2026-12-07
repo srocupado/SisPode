@@ -205,6 +205,13 @@
       font-size: 13px; font-weight: 700; letter-spacing: .4px;
       color: var(--accent-light); margin-bottom: 10px;
     }
+    /* Faixas do recorte: grupo de urgência (ou de relator) em cima, deputados dentro. */
+    .dem-faixa { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text);
+      background: rgba(31,165,165,.14); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 0 8px 8px 0;
+      margin: 6px 0 14px; max-width: 900px; }
+    .dem-subfaixa { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim);
+      border-left: 3px solid var(--accent); padding: 2px 0 2px 9px; margin: 4px 0 12px; max-width: 900px; }
+    .dem-faixa small, .dem-subfaixa small { font-weight: 500; color: var(--text-dim); letter-spacing: 0; text-transform: none; margin-left: 6px; }
     .dem-card {
       background: var(--card); border: 1px solid var(--border-soft);
       border-radius: var(--radius); padding: 13px 16px; margin-bottom: 10px;
@@ -381,13 +388,13 @@
             <label class="dem-filtro" title="Esconde as demandas já marcadas como atendidas"><input type="checkbox" id="dem-so-abertas"> Só não atendidas</label>
             <label class="dem-filtro" title="Esconde as demandas em aberto — útil para o relatório do que já foi atendido"><input type="checkbox" id="dem-so-atendidas"> Só atendidas</label>
           </div>
-          <div class="dem-filtro-grupo" title="Urgência da proposição (vale o conjunto: a própria, o principal ou um apensado). Uma opção por vez; soma-se aos outros grupos.">
+          <div class="dem-filtro-grupo" title="Urgência da proposição (vale o conjunto: a própria, o principal ou um apensado). Dá para marcar mais de uma: a lista e o PDF separam as proposições por grupo. Soma-se aos outros grupos.">
             <div class="dem-filtro-titulo">Urgência</div>
             <label class="dem-filtro"><input type="checkbox" id="dem-urg-aprovada" data-dem-urg="aprovada"> Urgência aprovada</label>
             <label class="dem-filtro"><input type="checkbox" id="dem-urg-apresentado" data-dem-urg="apresentado"> Requerimento apresentado</label>
             <label class="dem-filtro"><input type="checkbox" id="dem-urg-sem" data-dem-urg="sem"> Sem requerimento</label>
           </div>
-          <div class="dem-filtro-grupo" title="Proposições com (ou sem) relator designado em Plenário. Uma opção por vez; soma-se aos outros grupos.">
+          <div class="dem-filtro-grupo" title="Proposições com (ou sem) relator designado em Plenário. Dá para marcar mais de uma: a lista e o PDF separam as proposições por grupo. Soma-se aos outros grupos.">
             <div class="dem-filtro-titulo">Relator de Plenário</div>
             <label class="dem-filtro"><input type="checkbox" id="dem-rel-com" data-dem-rel="com"> Com relator</label>
             <label class="dem-filtro"><input type="checkbox" id="dem-rel-sem" data-dem-rel="sem"> Sem relator</label>
