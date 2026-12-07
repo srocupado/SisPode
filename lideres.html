@@ -261,9 +261,11 @@
        filtro ligado de passar despercebido (ele esconde demandas). */
     .dem-filtro { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); cursor: pointer; user-select: none; }
     .dem-filtro input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
-    .dem-filtro-sel { width: 100%; font: inherit; font-size: 12.5px; color: var(--text); background: var(--surface, transparent); border: 1px solid var(--border-soft); border-radius: 6px; padding: 4px 6px; }
+    .dem-filtro-grupo { display: flex; flex-direction: column; gap: 6px; }
+    .dem-filtro-grupo + .dem-filtro-grupo { padding-top: 8px; border-top: 1px dashed var(--border-soft); }
+    .dem-filtro-titulo { font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); }
     .dem-filtro-side { padding: 6px 8px 10px; margin-bottom: 8px; border-bottom: 1px solid var(--border-soft);
-      display: flex; flex-direction: column; gap: 7px; }
+      display: flex; flex-direction: column; gap: 8px; }
     .rel-recorte { font-size: 12px; margin: 0 0 10px; padding: 7px 10px; border-left: 3px solid var(--accent);
       background: rgba(31,165,165,0.07); border-radius: 0 8px 8px 0; color: var(--text); }
     .dem-aviso-filtro { font-size: 11.5px; color: var(--text-dim); margin: 0 0 14px; max-width: 900px; padding: 8px 12px;
@@ -374,19 +376,22 @@
       <div class="sidebar-section" data-sistema="demandas" style="display:none">
         <div class="sidebar-label">DEPUTADOS</div>
         <div class="dem-filtro-side">
-          <label class="dem-filtro" title="Esconde as demandas já marcadas como atendidas"><input type="checkbox" id="dem-so-abertas"> Só não atendidas</label>
-          <label class="dem-filtro" title="Esconde as demandas em aberto — útil para o relatório do que já foi atendido"><input type="checkbox" id="dem-so-atendidas"> Só atendidas</label>
-          <select id="dem-urg" class="dem-filtro-sel" title="Filtra pela urgência da proposição (vale o conjunto: a própria, o principal ou um apensado). Soma-se ao filtro de atendidas.">
-            <option value="todas">Urgência: todas</option>
-            <option value="aprovada">Urgência aprovada</option>
-            <option value="apresentado">Requerimento apresentado</option>
-            <option value="sem">Sem requerimento</option>
-          </select>
-          <select id="dem-rel" class="dem-filtro-sel" title="Filtra pelas proposições com (ou sem) relator designado em Plenário. Soma-se aos demais filtros.">
-            <option value="todos">Relator de Plenário: todos</option>
-            <option value="com">Com relator de Plenário</option>
-            <option value="sem">Sem relator de Plenário</option>
-          </select>
+          <div class="dem-filtro-grupo">
+            <div class="dem-filtro-titulo">Atendimento</div>
+            <label class="dem-filtro" title="Esconde as demandas já marcadas como atendidas"><input type="checkbox" id="dem-so-abertas"> Só não atendidas</label>
+            <label class="dem-filtro" title="Esconde as demandas em aberto — útil para o relatório do que já foi atendido"><input type="checkbox" id="dem-so-atendidas"> Só atendidas</label>
+          </div>
+          <div class="dem-filtro-grupo" title="Urgência da proposição (vale o conjunto: a própria, o principal ou um apensado). Uma opção por vez; soma-se aos outros grupos.">
+            <div class="dem-filtro-titulo">Urgência</div>
+            <label class="dem-filtro"><input type="checkbox" id="dem-urg-aprovada" data-dem-urg="aprovada"> Urgência aprovada</label>
+            <label class="dem-filtro"><input type="checkbox" id="dem-urg-apresentado" data-dem-urg="apresentado"> Requerimento apresentado</label>
+            <label class="dem-filtro"><input type="checkbox" id="dem-urg-sem" data-dem-urg="sem"> Sem requerimento</label>
+          </div>
+          <div class="dem-filtro-grupo" title="Proposições com (ou sem) relator designado em Plenário. Uma opção por vez; soma-se aos outros grupos.">
+            <div class="dem-filtro-titulo">Relator de Plenário</div>
+            <label class="dem-filtro"><input type="checkbox" id="dem-rel-com" data-dem-rel="com"> Com relator</label>
+            <label class="dem-filtro"><input type="checkbox" id="dem-rel-sem" data-dem-rel="sem"> Sem relator</label>
+          </div>
         </div>
         <div id="dem-lista-deputados">
           <div class="empty-state"><p>Nenhuma demanda registrada</p></div>

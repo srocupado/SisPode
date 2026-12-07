@@ -320,8 +320,10 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     L.app.demFiltro = 'todas'; L.app.demUrg = 'todas'; L.app.demRel = 'todos';
     ok(L.descricaoDoRecorte() === '' && !/recorte:/.test(L._htmlRelatorioDemandas(ds, '', [], 'todas')), 'sem filtro: sem aviso de recorte');
     const html = fs.readFileSync(path.join(__dirname, '..', 'lideres.html'), 'utf8');
-    ok(/id="dem-urg"[\s\S]*?value="aprovada"[\s\S]*?value="apresentado"[\s\S]*?value="sem"/.test(html) && /id="dem-rel"[\s\S]*?value="com"[\s\S]*?value="sem"/.test(html) &&
-       /getElementById\('dem-urg'\)\?\.addEventListener/.test(fonte) && /getElementById\('dem-rel'\)\?\.addEventListener/.test(fonte), 'a tela tem as duas listas de filtro, ligadas');
+    ok(['aprovada', 'apresentado', 'sem'].every(v => new RegExp(`type="checkbox"[^>]*data-dem-urg="${v}"`).test(html)) &&
+       ['com', 'sem'].every(v => new RegExp(`type="checkbox"[^>]*data-dem-rel="${v}"`).test(html)) && !/<select id="dem-(urg|rel)"/.test(html) &&
+       /dem-filtro-titulo">Atendimento</.test(html) && /dem-filtro-titulo">Urgência</.test(html) && /dem-filtro-titulo">Relator de Plenário</.test(html) &&
+       /querySelectorAll\('\[data-dem-urg\]'\)/.test(fonte) && /querySelectorAll\('\[data-dem-rel\]'\)/.test(fonte), 'a tela tem as caixas de urgência e de relator, em grupos com título, ligadas');
   }
 
   console.log('\n== e-mail com regime, relator e parecer ==');
