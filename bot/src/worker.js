@@ -250,6 +250,24 @@ async function conferirPareceresNovos(page, { desde, regerar = true, onProgress,
 }
 
 /**
+ * Roda DENTRO do painel (page.evaluate): passa a trocar a chave da configuração antes de cada geração de nota,
+ * em rodízio, e conta quantas saíram em cada uma (globalThis.__revezamento.usos). A geração relê a configuração
+ * ao começar, então a troca vale para a nota que vem.
+ */
+/* eslint-disable no-undef */
+function instalarRevezamentoNaPagina(lista) {
+  const original = gerarAnaliseItem; let i = 0;
+  const usar = c => new Promise(r => chrome.storage.local.get('config', d => chrome.storage.local.set({ config: { ...(d.config || {}), provedor: c.provedor, apiKey: c.apiKey, modelo: c.modelo } }, r)));
+  globalThis.__revezamento = { usos: lista.map(() => 0) };
+  globalThis.gerarAnaliseItem = async function (...args) {
+    const k = i++ % lista.length;
+    await usar(lista[k]); globalThis.__revezamento.usos[k]++;
+    return original.apply(this, args);
+  };
+}
+/* eslint-enable no-undef */
+
+/**
  * ROTINA AUTOMÁTICA (/auto, 26/11/2026): a pauta de uma sessão convocada, do site da Câmara ao material pronto —
  * tudo com o código do painel, como se um analista fizesse à mão.
  *   1. Pauta: se a equipe já importou a desta sessão, é ela que vale (nada é sobrescrito). Senão, baixa a pauta
@@ -263,7 +281,7 @@ async function conferirPareceresNovos(page, { desde, regerar = true, onProgress,
  * Devolve { semPdf: true } quando a página da sessão ainda não tem o PDF da pauta; senão
  * { pautaId, titulo, numItens, existente, responsaveis, notas, atualizacoes, semChave, apelidos, podemos: { texto, total }, incertos, pdf }.
  */
-async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60 }) {
+async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, onProgress, timeoutMin = 60 }) {
   const inicio = new Date().toISOString();
   const { browser, page } = await abrirPainel({ perfil });
   const fase = async (f, extra = {}) => { if (onProgress) { try { await onProgress({ fase: f, ...extra }); } catch (_) {} } };
@@ -285,12 +303,21 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
     await new Promise(r => setTimeout(r, 1500));
 
     await fase('pauta');
-    const pauta = await page.evaluate(async ev => {
+    const pauta = await page.evaluate(async (ev, pdfEnviado) => {
       try { await carregarConfig(); } catch (_) {}
       const retrato = existente => ({
         pautaId: state.pauta.id, titulo: state.pauta.nome || state.pauta.titulo || state.pauta.id, numItens: state.pauta.itens.length, existente,
         responsaveis: state.pauta.itens.map(it => ({ item: `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`, analista: it.analista || '' })),
       });
+      // PDF mandado no grupo (07/12/2026): entra pelo mesmo caminho da importação automática, sem sessão oficial.
+      if (pdfEnviado) {
+        const bin = atob(pdfEnviado.base64), bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const r = await importarPautaPdf(bytes.buffer, pdfEnviado.nome || 'pauta.pdf', null, { automatico: true });
+        if (!r || !state.pauta || !(state.pauta.itens || []).length) return { erro: 'o leitor não identificou itens no PDF enviado' };
+        if (r !== 'existente') { try { await fbSalvarPauta(state.pauta); } catch (e) { return { erro: `a pauta foi lida, mas não consegui gravá-la no banco (${e.message})` }; } }
+        return retrato(r === 'existente');
+      }
       // a equipe (ou uma rodada anterior) já importou a pauta desta sessão?
       let todas = null;
       try { const r = await fetch(`${FIREBASE_URL}/pautas.json`); if (r.ok) todas = await r.json(); } catch (_) {}
@@ -312,9 +339,17 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
       // gravação confirmada, a pauta podia não chegar ao Firebase e o grupo receber o PDF de uma pauta que não existe.
       if (r !== 'existente') { try { await fbSalvarPauta(state.pauta); } catch (e) { return { erro: `a pauta foi lida, mas não consegui gravá-la no banco (${e.message})` }; } }
       return retrato(r === 'existente');
-    }, sessao);
+    }, sessao || null, pdf);
     if (pauta.semPdf) return { semPdf: true };
     if (pauta.erro) throw new Error(pauta.erro);
+
+    // REVEZAMENTO DE CHAVES (07/12/2026, só no modo automático): cada nota gerada daqui em diante — as pendentes
+    // e as regeradas por parecer novo — sai numa chave, em rodízio. A troca é feita na configuração do painel
+    // logo antes de cada geração, que relê a configuração ao começar.
+    const emRodizio = Array.isArray(chaves) && chaves.length > 1 && !!perfil?.apiKey;
+    if (emRodizio) {
+      await page.evaluate(instalarRevezamentoNaPagina, chaves.map(c => ({ provedor: c.provedor, apiKey: c.apiKey, modelo: c.modelo })));
+    }
 
     let notas = null;
     if (perfil?.apiKey) {
@@ -328,6 +363,15 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
     let atualizacoes;
     try { atualizacoes = await conferirPareceresNovos(page, { desde: inicio, regerar: !!perfil?.apiKey, onProgress: p => fase('atualizacoes', { ...pauta, ...p }) }); }
     catch (e) { atualizacoes = { verificadas: 0, novos: [], inconclusas: [], erro: String(e.message || e).slice(0, 120) }; }
+
+    let revezamento = null;
+    if (emRodizio) {
+      // quantas notas saíram em cada chave (vai no resumo) e a configuração do painel de volta à do administrador
+      const usos = await page.evaluate(() => (globalThis.__revezamento || {}).usos || []).catch(() => []);
+      revezamento = chaves.map((c, k) => ({ dono: c.dono || `chave ${k + 1}`, notas: usos[k] || 0 }));
+      await page.evaluate(c => new Promise(r => chrome.storage.local.get('config', d => chrome.storage.local.set({ config: { ...(d.config || {}), ...c } }, r))),
+        { provedor: perfil.provedor, apiKey: perfil.apiKey, modelo: perfil.modelo }).catch(() => {});
+    }
 
     await fase('material', pauta);
     // Autoria e apensados resolvidos (com teto de tempo): deles saem os itens do Podemos e os selos do índice.
@@ -350,9 +394,9 @@ async function rotinaPautaDaSessao({ perfil, sessao, onProgress, timeoutMin = 60
         html: _htmlImpressaoPautaPlenario(state.pauta, logo, false),
       };
     });
-    const pdf = await imprimirHtml(browser, material.html);
+    const pdfSaida = await imprimirHtml(browser, material.html);
     delete material.html;
-    return { ...pauta, notas, atualizacoes, semChave: !perfil?.apiKey, ...material, pdf };
+    return { ...pauta, notas, atualizacoes, semChave: !perfil?.apiKey, ...(revezamento ? { revezamento } : {}), ...material, pdf: pdfSaida };
   } finally {
     await soltarPainel(page);
   }
@@ -546,4 +590,4 @@ async function resumoSessao({ pautaId, dataISO }) {
   }
 }
 
-module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, emUso: () => _emUso } };
+module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, instalarRevezamentoNaPagina, emUso: () => _emUso } };

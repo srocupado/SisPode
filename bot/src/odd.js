@@ -173,5 +173,5 @@ async function importarOrdemDoDiaDeHoje(dataISO, uploadedBy) {
 
 module.exports = {
   eventosDeliberativos, buscarOrdemDoDia, importarOrdemDoDia, importarOrdemDoDiaDeHoje,
-  itemDoPortal, alvoDaEmenta,   // exportados p/ teste
+  itensDaPauta, itemDoPortal, alvoDaEmenta,   // itemDoPortal e alvoDaEmenta exportados p/ teste
 };

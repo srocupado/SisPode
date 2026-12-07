@@ -19,7 +19,9 @@
 
 const { fbGet, fbPatch } = require('./firebase');
 
-const CAMINHO = '/bot/auto', ROTINAS = '/bot/auto_rotinas';
+const CAMINHO = '/bot/auto', ROTINAS = '/bot/auto_rotinas', PDFS = '/bot/auto_pdfs';
+const PDF_VALE_DIAS = 14;      // pauta preparada por PDF cobre as convocações dos 14 dias seguintes
+const PDF_EM_CURSO_MS = 2 * 3600e3;   // rotina de PDF iniciada há menos disto e não terminada: está rodando
 const TENTATIVAS_PDF = 6, INTERVALO_PDF_MS = 5 * 60e3;        // a página da sessão às vezes ganha o PDF minutos depois dos itens
 const ESPERA_WORKER_MS = 30e3, ESPERA_WORKER_MAX = 80;         // o painel faz um trabalho por vez: espera até 40 min pela vez
 
@@ -39,15 +41,20 @@ async function statusAuto(ler = fbGet) {
 const diaBR = iso => { const [, m, d] = String(iso || '').split('-'); return d && m ? `${d}/${m}` : String(iso || ''); };
 const sessaoBR = ev => `sessão de ${diaBR(ev.data)}${ev.hora ? `, ${String(ev.hora).replace(':', 'h').replace(/h00$/, 'h')}` : ''}`;
 
+/** De que pauta se fala: a da sessão convocada ou a que alguém mandou em PDF no grupo (07/12/2026). */
+const pautaBR = ev => ev.pdf || ev.ehPdf ? `pauta enviada em PDF${ev.por ? ` por ${ev.por}` : ''}${ev.titulo ? ` (${ev.titulo})` : ''}` : `pauta da ${sessaoBR(ev)}`;
+/** "PL 1/2025" de qualquer grafia → chave de comparação. */
+const chaveItem = t => String(t || '').toUpperCase().replace(/\s+/g, ' ').trim();
+
 function textoInicio(ev, temChave) {
-  return `⚙️ Modo automático: preparando a pauta da ${sessaoBR(ev)} — importação${temChave ? ', notas das matérias pendentes' : ''}, PDF, apelidos e itens do Podemos. Aviso aqui quando terminar.`;
+  return `⚙️ Modo automático: preparando a ${pautaBR(ev)} — importação${temChave ? ', notas das matérias pendentes' : ''}, PDF, apelidos e itens do Podemos. Aviso aqui quando terminar.`;
 }
 function textoProgresso(ev, p) {
   const titulo = p.titulo ? ` — ${p.titulo}` : '';
   if (p.fase === 'notas') return `⚙️ Modo automático${titulo}: gerando as notas… ${p.ok ?? 0}/${p.total ?? p.numItens ?? '?'}${p.erro ? ` · ${p.erro} falha(s)` : ''}`;
   if (p.fase === 'atualizacoes') return `⚙️ Modo automático${titulo}: ${p.regerando ? `saiu parecer novo do ${p.regerando} — regerando a nota…` : 'verificando se saiu parecer novo nas matérias que já tinham nota…'}`;
   if (p.fase === 'material') return `⚙️ Modo automático${titulo}: montando o PDF, os apelidos e os itens do Podemos…`;
-  return `⚙️ Modo automático: importando a pauta da ${sessaoBR(ev)}…`;
+  return `⚙️ Modo automático: importando a ${pautaBR(ev)}…`;
 }
 /** Quantas matérias ficaram com cada servidor: "Pedro Ribeiro 2 · Suellen Ali 2 · sem responsável 1". */
 function cargaResponsaveis(responsaveis) {
@@ -57,10 +64,11 @@ function cargaResponsaveis(responsaveis) {
 }
 function textoResumo(ev, r) {
   const semNota = r.numItens - (r.comNota || 0), falhas = (r.notas && r.notas.erro) || 0;
-  const L = [`✅ Modo automático — ${r.titulo} (${r.numItens} ${r.numItens === 1 ? 'item' : 'itens'}), ${sessaoBR(ev)}.`,
-    r.existente ? '• Pauta: já estava no SisPode — mantida como a equipe deixou.' : '• Pauta: importada do site da Câmara.',
+  const L = [`✅ Modo automático — ${r.titulo} (${r.numItens} ${r.numItens === 1 ? 'item' : 'itens'}), ${ev.pdf || ev.ehPdf ? `PDF enviado${ev.por ? ` por ${ev.por}` : ''} no grupo` : sessaoBR(ev)}.`,
+    r.existente ? '• Pauta: já estava no SisPode — mantida como a equipe deixou.' : ev.pdf || ev.ehPdf ? '• Pauta: importada do PDF enviado no grupo.' : '• Pauta: importada do site da Câmara.',
     r.semChave ? `• Notas: não gerei (o administrador está sem chave de IA no /config) — ${r.comNota || 0} de ${r.numItens} já tinham nota.`
       : `• Notas: ${r.comNota || 0} de ${r.numItens} com nota${semNota > 0 ? ` — ${semNota} sem nota${falhas ? ` (${falhas} falha(s) na geração)` : ''}: gere no painel ou com /analisar` : ''}.`,
+    ...((r.revezamento || []).filter(x => x.notas).length > 1 ? [`• Chaves (revezamento): ${r.revezamento.filter(x => x.notas).map(x => `${x.dono} ${x.notas}`).join(' · ')}.`] : []),
     `• Responsáveis: ${cargaResponsaveis(r.responsaveis) || '—'}.`,
     `• Itens do Podemos: ${r.podemos && r.podemos.total ? `${r.podemos.total} (mensagem abaixo)` : 'nenhum de autoria, apensado ou relatoria'}.`];
   L.push(...linhasPareceresNovos(r.atualizacoes));
@@ -124,8 +132,31 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
   const chave = `${ROTINAS}/${ev.id}`;
   let reg;
   try { reg = await ler(chave); } catch (_) { return { pulou: 'registro ilegível' }; }
-  if (reg && !(retomar && reg.iniciadaEm && !reg.terminadaEm && (reg.tentativas || 1) < MAX_TENTATIVAS)) return { pulou: 'já feita' };
-  await gravar(chave, { data: ev.data, hora: ev.hora || '', iniciadaEm: new Date().toISOString(), tentativas: ((reg && reg.tentativas) || (reg ? 1 : 0)) + 1 }).catch(() => {});
+  if (ev.pdf) {
+    // PDF mandado no grupo: só trava o que deu certo ou o que está rodando agora — o que falhou pode ser mandado de novo.
+    if (reg && reg.pautaId) return { pulou: 'já feita' };
+    if (reg && reg.iniciadaEm && !reg.terminadaEm && Date.now() - Date.parse(reg.iniciadaEm) < PDF_EM_CURSO_MS) return { pulou: 'em andamento' };
+    reg = null;
+  } else if (reg && !(retomar && reg.iniciadaEm && !reg.terminadaEm && (reg.tentativas || 1) < MAX_TENTATIVAS)) return { pulou: 'já feita' };
+  // Convocação de sessão cuja pauta JÁ foi preparada por um PDF mandado no grupo: não repete — salvo se a pauta
+  // da sessão trouxer matéria que não estava naquele PDF (inclusão de proposta), e aí o grupo fica sabendo quais.
+  let novasNoPdf = null;
+  if (!ev.pdf && !retomar && cfg.itensDaSessao) {
+    try {
+      const daSessao = [...new Set((await cfg.itensDaSessao(ev.id)).map(chaveItem))].filter(Boolean);
+      const limite = Date.now() - PDF_VALE_DIAS * 86400e3;
+      const regs = Object.values((await ler(PDFS)) || {}).filter(p => p && Array.isArray(p.itens) && Date.parse(p.em) > limite)
+        .map(p => ({ p, fora: daSessao.filter(i => !p.itens.map(chaveItem).includes(i)) })).sort((a, b) => a.fora.length - b.fora.length || String(b.p.em).localeCompare(String(a.p.em)));
+      const melhor = regs[0];
+      if (daSessao.length && melhor && !melhor.fora.length) {
+        await gravar(chave, { data: ev.data, hora: ev.hora || '', iniciadaEm: new Date().toISOString(), terminadaEm: new Date().toISOString(), cobertaPeloPdf: melhor.p.pautaId || '' }).catch(() => {});
+        await cfg.api.sendMessage(destino, `ℹ️ Modo automático: a pauta da ${sessaoBR(ev)} já foi preparada a partir do PDF enviado em ${diaBR(String(melhor.p.em).slice(0, 10))}${melhor.p.titulo ? ` (${melhor.p.titulo})` : ''} — as mesmas matérias, nada a refazer.`).catch(() => {});
+        return { pulou: 'coberta pelo PDF', pautaId: melhor.p.pautaId };
+      }
+      if (melhor && melhor.fora.length < daSessao.length) novasNoPdf = melhor.fora;
+    } catch (e) { console.warn(`[auto] sessão ${ev.id}: não consegui comparar com as pautas enviadas em PDF (${e.message}) — sigo com a rotina.`); }
+  }
+  await gravar(chave, { data: ev.data || '', ...(ev.pdf ? { pdf: true, titulo: ev.titulo || '', por: ev.por || '' } : {}), hora: ev.hora || '', iniciadaEm: new Date().toISOString(), tentativas: ((reg && reg.tentativas) || (reg ? 1 : 0)) + 1 }).catch(() => {});
 
   const perfil = cfg.perfil ? cfg.perfil() : null;
   // Na retomada, o aviso "preparando…" que ficou no grupo é o mesmo que passa a ser atualizado.
@@ -138,6 +169,8 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
       status = await cfg.api.sendMessage(destino, textoInicio(ev, !!(perfil && perfil.apiKey)));
       await gravar(chave, { statusChat: destino, statusMid: status.message_id }).catch(() => {});
     }
+    if (novasNoPdf && novasNoPdf.length) await cfg.api.sendMessage(destino, `ℹ️ A pauta da ${sessaoBR(ev)} traz ${novasNoPdf.length === 1 ? 'matéria que não estava' : `${novasNoPdf.length} matérias que não estavam`} na pauta enviada em PDF: ${novasNoPdf.join(', ')}. Por isso preparo de novo (as notas que já existem são aproveitadas).`).catch(() => {});
+    const chavesIA = cfg.chaves ? cfg.chaves() : [];
     let r = null;
     for (let i = 1; i <= TENTATIVAS_PDF; i++) {
       // a vez no painel (um trabalho por vez: /analisar, /exportar e /avulsa usam o mesmo navegador)
@@ -145,7 +178,7 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
       for (let k = 0; k < ESPERA_WORKER_MAX && !(vez = cfg.travar()); k++) await esperar(ESPERA_WORKER_MS);
       if (!vez) throw new Error('o painel ficou ocupado por mais de 40 minutos');
       try {
-        r = await cfg.executar({ perfil, sessao: { id: ev.id, data: ev.data, hora: ev.hora || '' }, onProgress: p => editar(textoProgresso(ev, p)) });
+        r = await cfg.executar({ perfil, ...(chavesIA.length > 1 ? { chaves: chavesIA } : {}), ...(ev.pdf ? { pdf: ev.pdf } : { sessao: { id: ev.id, data: ev.data, hora: ev.hora || '' } }), onProgress: p => editar(textoProgresso(ev, p)) });
       } finally { cfg.destravar(); }
       if (!r.semPdf) break;
       if (i < TENTATIVAS_PDF) await esperar(INTERVALO_PDF_MS);
@@ -163,12 +196,14 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
     if (r.apelidos) await tentar('a mensagem dos apelidos', async () => { for (const p of fatiar(r.apelidos)) await cfg.api.sendMessage(destino, p); });
     if (r.podemos && r.podemos.total && r.podemos.texto) await tentar('os itens do Podemos', async () => { for (const p of fatiar(r.podemos.texto)) await cfg.api.sendMessage(destino, p); });
     await editar(textoResumo(ev, { ...r, enviosFalhos }));
+    // Pauta preparada por PDF: fica registrada com as matérias, para a convocação da mesma pauta não repetir tudo.
+    if (ev.pdf) await gravar(`${PDFS}/${String(ev.id).replace(/^pdf-/, '')}`, { pautaId: r.pautaId, titulo: r.titulo || '', itens: (r.responsaveis || []).map(x => chaveItem(x.item)), em: new Date().toISOString() }).catch(() => {});
     await fim({ pautaId: r.pautaId, itens: r.numItens, comNota: r.comNota || 0, existente: !!r.existente, ...(enviosFalhos.length ? { enviosFalhos } : {}) });
     return { ok: true, pautaId: r.pautaId, ...(enviosFalhos.length ? { enviosFalhos } : {}) };
   } catch (e) {
     console.error(`[auto] rotina da sessão ${ev.id} falhou:`, e);
     // Não se sabe em que ponto parou: a pauta pode já estar importada (e /importar de novo pediria para sobrescrever).
-    const msg = `⚠️ Modo automático: não consegui preparar a pauta da ${sessaoBR(ev)} (${e.message}). O que já foi feito está salvo. Se a pauta já aparece no /pauta, termine com /analisar e /exportar; se não, comece por /importar.`;
+    const msg = `⚠️ Modo automático: não consegui preparar a ${pautaBR(ev)} (${e.message}). O que já foi feito está salvo. Se a pauta já aparece no /pauta, termine com /analisar e /exportar; se não, ${ev.pdf ? 'mande o PDF de novo' : 'comece por /importar'}.`;
     if (status) await editar(msg); else await cfg.api.sendMessage(destino, msg).catch(() => {});
     await fim({ erro: String(e.message || e).slice(0, 300) });
     return { erro: e.message };
@@ -188,7 +223,13 @@ async function retomarRotinasInterrompidas(cfg) {
   const agora = (cfg.agora || agoraSP)(), feitas = [];
   for (const [id, reg] of Object.entries(todas)) {
     if (!reg || !reg.iniciadaEm || reg.terminadaEm) continue;
-    const ev = { id, data: reg.data, hora: reg.hora || '' };
+    const ev = { id, data: reg.data, hora: reg.hora || '', ...(reg.pdf ? { ehPdf: true, titulo: reg.titulo || '', por: reg.por || '' } : {}) };
+    if (reg.pdf) {   // PDF mandado no grupo: o arquivo não fica guardado — não há como retomar sozinho
+      if (reg.statusMid && reg.statusChat) await cfg.api.editMessageText(reg.statusChat, reg.statusMid, `⚠️ Modo automático: a preparação da ${pautaBR(ev)} foi interrompida (o bot reiniciou no meio). Se a pauta já aparece no /pauta, termine com /analisar e /exportar; se não, mande o PDF de novo.`).catch(() => {});
+      await gravar(`${ROTINAS}/${id}`, { erro: 'foi interrompida', terminadaEm: new Date().toISOString() }).catch(() => {});
+      feitas.push({ id, erro: 'foi interrompida' });
+      continue;
+    }
     const aindaVem = !!reg.data && `${reg.data}T${reg.hora || '23:59'}` > agora;
     if (aindaVem && (reg.tentativas || 1) < MAX_TENTATIVAS) { feitas.push({ id, ...(await rotinaAuto(ev, cfg, { retomar: true })) }); continue; }
     // não dá mais para retomar: fecha o registro e tira o "preparando…" do grupo
@@ -200,4 +241,4 @@ async function retomarRotinasInterrompidas(cfg) {
   return feitas;
 }
 
-module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoProgresso, textoResumo, linhasPareceresNovos, cargaResponsaveis, nomePdf };
+module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoProgresso, textoResumo, linhasPareceresNovos, cargaResponsaveis, nomePdf, chaveItem, pautaBR };
