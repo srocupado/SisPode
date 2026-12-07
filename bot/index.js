@@ -15,11 +15,12 @@ const { conversar, limparMemoria } = require('./src/agente');
 const { comRepeticao } = require('./src/reenvio');
 const { listarVotacoesDia, placarVotacao } = require('./src/votacao');
 const { descobrirSessaoPortal, paginaSessao, parseItens, parsePlacarPortal, identificarItem } = require('./src/portal');
-const { importarOrdemDoDiaDeHoje, importarOrdemDoDia, eventosDeliberativos, buscarOrdemDoDia } = require('./src/odd');
+const { importarOrdemDoDiaDeHoje, importarOrdemDoDia, eventosDeliberativos, buscarOrdemDoDia, itensDaPauta } = require('./src/odd');
 const { definirPautaAtiva, pautaDoUsuario } = require('./src/sessao');
 const { imagemVotacao } = require('./src/imagem');
 const { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao } = require('./src/worker');
-const { setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas } = require('./src/auto');
+const { setAutoLigado, statusAuto, autoLigado, rotinaAuto, retomarRotinasInterrompidas } = require('./src/auto');
+const { criarRevezamento } = require('./src/auto-chaves');
 const { SIGLAS_AVULSA, entradaDoTexto, refDoTexto: refAvulsaDoTexto, pedidoDeAvulsa, refDoPdf, resolverProposicao, resumoNotasExistentes, rotuloProp, chaveProp } = require('./src/avulsa');
 const { fbGet, fbPut } = require('./src/firebase');
 const { iniciarMonitor, setMonitorLigado, statusMonitor, marcarOddImportada, listarMsgsGrupo, revisarMsgGrupo, registrarMsgGrupo, carregarMsgsGrupo, setFaltantesAuto, getFaltantesAuto } = require('./src/monitor');
@@ -95,7 +96,8 @@ const TEXTO_AJUDA =
   '/resumo [dd/mm/aaaa] — resumo da sessão (mesma mensagem do botão "Resultado da Sessão" do painel)\n' +
   '/monitor — status do monitor de sessão ao vivo (admin: /monitor on|off)\n' +
   '(relatório das votações nominais: encerrada a Ordem do Dia, pergunto ao administrador se gero o PDF — como votou a bancada do Podemos em relação ao Governo e a relação nominal de cada votação — e, com o sim, posto no grupo)\n' +
-  '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off)\n' +
+  '/auto — modo automático: quando sai convocação com pauta, o bot importa a pauta, gera as notas pendentes (na chave do administrador), regera a nota da matéria que teve parecer novo e põe no grupo o PDF, os apelidos e os itens do Podemos (admin: /auto on|off). Com o modo ligado, admin ou autorizado pode mandar o PDF de uma pauta no grupo: se ela ainda não está no SisPode, sigo a mesma rotina\n' +
+  '/chavesauto — (admin) escolhe, por botões, de quais usuários autorizados as chaves de IA entram no revezamento das notas do modo automático (uma nota em cada chave)\n' +
   '/mp 1404 — nota técnica de MEDIDA PROVISÓRIA em Word, para revisar e editar: busco o texto no Planalto, calculo os prazos (emendas, sobrestamento, eficácia) e redijo a nota na sua chave. Vai só para você, no privado, com a mensagem pronta para o grupo dos deputados. Aceita também /mp 1404/2026\n' +
   '(MP nova: confiro o Planalto de tempos em tempos e aviso o administrador e quem ele marcar em /mpdestinos, com os prazos; a nota dessas sai quando o administrador pede no botão do aviso)\n' +
   '/mpdestinos — (admin) escolhe, por botões, quais usuários autorizados (e o grupo) recebem os avisos e as notas de MP\n' +
@@ -1474,8 +1476,39 @@ bot.callbackQuery(/^av:(ok|nova|no):([a-f0-9]+)$/, async ctx => {
 });
 
 // ---------- Receber a pauta em PDF pelo chat ----------
+// PDF de pauta jogado no GRUPO com o modo automático ligado (07/12/2026): admin ou autorizado manda o PDF e o
+// bot segue a rotina do /auto como se tivesse detectado a pauta — importa, gera as notas pendentes e põe no
+// grupo o PDF, os apelidos e os itens do Podemos. Pauta que já está no SisPode: só avisa (não gasta chave).
+// PDF que não é pauta, remetente não autorizado, modo desligado ou qualquer falha de leitura: fica calado.
+async function pautaPdfNoGrupo(ctx) {
+  try {
+    if (!GRUPO_CHAT_ID || String(ctx.chat.id) !== String(GRUPO_CHAT_ID) || !isAutorizado(ctx.from?.id)) return;
+    const doc = ctx.message.document;
+    if (!(doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || '')) || doc.file_size > 20 * 1024 * 1024) return;
+    if (!(await autoLigado())) return;
+    const file = await ctx.getFile();
+    const res = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
+    if (!res.ok) throw new Error(`download: HTTP ${res.status}`);
+    const bytes = Buffer.from(await res.arrayBuffer());
+    const parsed = parsearPauta(await extrairTextoPdf(new Uint8Array(bytes)));
+    if (!ehPautaReconhecida(parsed)) return;
+    const docFb = montarPautaFirebase(parsed, `bot-telegram (${nomeDe(ctx)})`, doc.file_name || 'pauta.pdf');
+    if (await pautaJaExiste(docFb.id)) {
+      return ctx.reply(`📋 Essa pauta já está no SisPode (${docFb.titulo}, ${docFb.itens.length} ${docFb.itens.length === 1 ? 'item' : 'itens'}) — nada a refazer. Para o material: /exportar; para notas que faltem: /analisar.`,
+        { reply_parameters: { message_id: ctx.message.message_id } }).catch(() => {});
+    }
+    const ev = { id: `pdf-${docFb.id}`, data: '', hora: '', titulo: docFb.titulo, por: nomeDe(ctx), pdf: { base64: bytes.toString('base64'), nome: doc.file_name || 'pauta.pdf' } };
+    // leva minutos: roda por conta própria, sem segurar as outras mensagens do bot
+    Promise.resolve().then(() => rotinaAuto(ev, cfgAuto)).catch(e => console.warn(`[auto] rotina do PDF "${docFb.id}" falhou: ${e.message}`));
+  } catch (e) {
+    console.warn('[auto] PDF no grupo: não consegui ler —', e.message);
+  }
+}
+/** O PDF é mesmo uma pauta? Itens identificados E o cabeçalho de pauta (período ou sessão) — ou ao menos dois itens. */
+const ehPautaReconhecida = parsed => !!(parsed && parsed.itens && parsed.itens.length && (parsed.periodo || (parsed.sessao && parsed.sessao.tipo) || parsed.itens.length >= 2));
+
 bot.on('message:document', async ctx => {
-  if (!ehPrivado(ctx)) return;   // só no privado
+  if (!ehPrivado(ctx)) return pautaPdfNoGrupo(ctx);   // no grupo: só pauta em PDF, com o modo automático ligado
   const doc = ctx.message.document;
   const ehPdf = doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || '');
   if (!ehPdf) return ctx.reply('Só sei importar pautas em PDF.');
@@ -1551,8 +1584,51 @@ bot.command('auto', async ctx => {
   }
   const s = await statusAuto();
   return ctx.reply(`Modo automático: ${s.ligado ? '🟢 ligado' : '🔴 desligado'}${s.erro ? ` (não consegui ler o estado: ${s.erro})` : ''}.\n` +
-    'Ligado, a convocação com pauta dispara: importar a pauta da sessão, gerar as notas pendentes (chave do administrador) e mandar ao grupo o PDF, os apelidos e os itens do Podemos. Admin: /auto on | /auto off.');
+    'Ligado, a convocação com pauta dispara: importar a pauta da sessão, gerar as notas pendentes (chave do administrador, ou em revezamento com as do /chavesauto) e mandar ao grupo o PDF, os apelidos e os itens do Podemos. Um PDF de pauta mandado no grupo por admin ou autorizado dispara o mesmo, se a pauta ainda não está no SisPode. Admin: /auto on | /auto off.');
 });
+
+// ---------- Revezamento de chaves do modo automático: /chavesauto (ver src/auto-chaves.js) ----------
+const revezamento = criarRevezamento({
+  dadosDir: DADOS_DIR, admin: ADMIN_USER_ID, getPerfil,
+  idsAutorizados: () => idsAutorizados(),
+  nomeDe: id => listarAutorizados()[String(id)]?.nome || '',
+});
+const tecladoChaves = p => { const kb = new InlineKeyboard(); for (const b of p.botoes) kb.text(b.texto, b.dado).row(); return kb; };
+
+bot.command('chavesauto', async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return;
+  if (!ehPrivado(ctx)) return ctx.reply('As chaves do revezamento são escolhidas no privado: envie /chavesauto lá.');
+  const p = revezamento.painel();
+  return ctx.reply(p.texto, { reply_markup: tecladoChaves(p) });
+});
+
+bot.callbackQuery(/^cha:(u|x)(?::(-?\d+))?$/, async ctx => {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return ctx.answerCallbackQuery({ text: 'Só o administrador escolhe as chaves.', show_alert: true });
+  const [, acao, id] = ctx.match;
+  if (acao === 'x') {
+    await ctx.answerCallbackQuery();
+    const n = revezamento.chaves().length;
+    return ctx.editMessageText(n > 1 ? `🔑 Revezamento do modo automático: ${n} chaves na roda (a sua e mais ${n - 1}). Para mudar: /chavesauto.`
+      : '🔑 Modo automático sem revezamento: as notas saem só na sua chave. Para mudar: /chavesauto.').catch(() => {});
+  }
+  const r = revezamento.alternar(id);
+  await ctx.answerCallbackQuery({ text: r === null ? 'Esse usuário não está mais autorizado ou ficou sem chave.' : (r ? 'Chave na roda.' : 'Chave fora da roda.') });
+  const p = revezamento.painel();
+  return ctx.editMessageText(p.texto, { reply_markup: tecladoChaves(p) }).catch(() => {});
+});
+
+// O que a rotina automática precisa do bot (ver src/auto.js) — usada pela convocação e pelo PDF mandado no grupo.
+const cfgAuto = {
+  api: bot.api,
+  destino: () => (MONITOR_ENSAIO ? ADMIN_USER_ID : GRUPO_CHAT_ID),
+  perfil: () => getPerfil(ADMIN_USER_ID),
+  chaves: () => revezamento.chaves(),   // /chavesauto: mais de uma = cada nota numa chave
+  itensDaSessao: async id => (await itensDaPauta(id)).itens.map(it => `${it.sigla} ${it.numero}/${it.ano}`),
+  executar: rotinaPautaDaSessao,
+  arquivo: (buf, nome) => new InputFile(buf, nome),
+  travar: () => { if (_workerOcupado) return false; _workerOcupado = true; return true; },
+  destravar: () => { _workerOcupado = false; },
+};
 
 // ---------- Corrigir uma mensagem publicada no grupo (autorizados, no privado) ----------
 // Liberado a TODOS os usuários autorizados (lista do /usuarios) — são os
@@ -2645,16 +2721,6 @@ if (MONITOR_ATIVO) {
   if (!MONITOR_ENSAIO && !GRUPO_CHAT_ID) {
     console.warn('Monitor em modo produção sem GRUPO_CHAT_ID — mensagens serão descartadas. Configure o grupo ou ligue MONITOR_ENSAIO=1.');
   }
-  // Modo automático (/auto on): o que a rotina precisa do bot (ver src/auto.js).
-  const cfgAuto = {
-    api: bot.api,
-    destino: () => (MONITOR_ENSAIO ? ADMIN_USER_ID : GRUPO_CHAT_ID),
-    perfil: () => getPerfil(ADMIN_USER_ID),
-    executar: rotinaPautaDaSessao,
-    arquivo: (buf, nome) => new InputFile(buf, nome),
-    travar: () => { if (_workerOcupado) return false; _workerOcupado = true; return true; },
-    destravar: () => { _workerOcupado = false; },
-  };
   // Convocação de sessão deliberativa (com a pauta e os apelidos) → mesmo destino do monitor.
   iniciarConvocacoes({
     api: bot.api,
@@ -2739,6 +2805,7 @@ const MENU_REVISOR = [...MENU_COMANDOS, MENU_REVISAR];
 const MENU_ADMIN = [...MENU_COMANDOS, MENU_REVISAR,
   { command: 'monitor', description: 'Status/liga-desliga do monitor de sessão' },
   { command: 'auto', description: 'Modo automático: pauta, notas e PDF na convocação (on|off)' },
+  { command: 'chavesauto', description: 'Chaves de IA que se revezam nas notas do modo automático' },
   { command: 'mpdestinos', description: 'Quem recebe os avisos e as notas de Medida Provisória' },
   { command: 'update', description: 'Atualizar o bot pelo GitHub (main) e reiniciar' }];
 
