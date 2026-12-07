@@ -50,8 +50,8 @@ let app = {
   config: { provedor: 'gemini', apiKey: '', modelo: 'gemini-2.5-flash' },
   sistema:  'analise',  // aba ativa: analise | demandas | email
   demandas: [],         // sistema 2 — registro de demandas (Firebase)
-  demUrg: 'todas',      // filtro de urgência: 'todas' | 'aprovada' | 'apresentado' | 'sem' (soma-se ao de atendimento)
-  demRel: 'todos',      // filtro de relator de Plenário: 'todos' | 'com' | 'sem'
+  demUrg: [],           // caixas de urgência marcadas: 'aprovada' | 'apresentado' | 'sem' (várias; nenhuma = sem filtro)
+  demRel: [],           // caixas de relator de Plenário marcadas: 'com' | 'sem' (várias; nenhuma = sem filtro)
   demFiltro: 'todas',   // filtro das demandas: 'todas' | 'abertas' | 'atendidas' — começa SEMPRE em 'todas' (não é lembrado)
   selEmail: new Set(),  // sistema 3 — ids das demandas marcadas p/ e-mail
 };
@@ -155,11 +155,9 @@ function registrarEventos() {
   // Os dois checkboxes se excluem: marcar um desmarca o outro (definirFiltroDemandas).
   document.getElementById('dem-so-abertas')?.addEventListener('change', e =>
     definirFiltroDemandas(e.target.checked ? 'abertas' : 'todas'));
-  // Urgência e relator de Plenário: caixas que se excluem DENTRO do grupo e se somam entre grupos.
-  document.querySelectorAll('[data-dem-urg]').forEach(el => el.addEventListener('change', e =>
-    definirFiltroGrupo('urg', e.target.checked ? e.target.dataset.demUrg : 'todas')));
-  document.querySelectorAll('[data-dem-rel]').forEach(el => el.addEventListener('change', e =>
-    definirFiltroGrupo('rel', e.target.checked ? e.target.dataset.demRel : 'todos')));
+  // Urgência e relator de Plenário: dá para marcar VÁRIAS caixas do mesmo grupo
+  // (a tela e o PDF separam as proposições por grupo); os grupos se somam entre si.
+  document.querySelectorAll('[data-dem-urg], [data-dem-rel]').forEach(el => el.addEventListener('change', lerCaixasDeGrupo));
   document.getElementById('dem-so-atendidas')?.addEventListener('change', e =>
     definirFiltroDemandas(e.target.checked ? 'atendidas' : 'todas'));
   document.getElementById('btn-rel-gerar').addEventListener('click', gerarRelatorioDemandas);
@@ -3891,45 +3889,77 @@ function relatorPlenarioDaDemanda(d) {
 const FILTROS_URGENCIA = { aprovada: 'com urgência aprovada', apresentado: 'com requerimento de urgência apresentado', sem: 'sem requerimento de urgência' };
 const FILTROS_RELATOR = { com: 'com relator designado em Plenário', sem: 'sem relator designado em Plenário' };
 
+const ORDEM_URGENCIA = ['aprovada', 'apresentado', 'sem'];
+const ORDEM_RELATOR = ['com', 'sem'];
+const TITULOS_URGENCIA = { aprovada: 'Urgência aprovada', apresentado: 'Requerimento de urgência apresentado', sem: 'Sem requerimento de urgência' };
+const TITULOS_RELATOR = { com: 'Com relator designado em Plenário', sem: 'Sem relator designado em Plenário' };
+/** As caixas marcadas de um grupo, na ordem fixa. Aceita a lista ou um valor só ('aprovada'); 'todas'/'todos'/vazio = nenhuma. */
+const marcadas = (v, ordem) => { const l = Array.isArray(v) ? v : [v]; return ordem.filter(x => l.includes(x)); };
+const urgMarcadas = (v = app.demUrg) => marcadas(v, ORDEM_URGENCIA);
+const relMarcados = (v = app.demRel) => marcadas(v, ORDEM_RELATOR);
+
 /** O recorte da tela: atendimento ('todas' | 'abertas' | 'atendidas') E urgência
- *  E relator de Plenário. Os três se somam; demanda sem o dado do relator
- *  fica fora de qualquer recorte de relator. */
+ *  E relator de Plenário. Os três se somam; dentro de urgência (e de relator)
+ *  vale QUALQUER das caixas marcadas. Demanda sem o dado do relator fica fora
+ *  de qualquer recorte de relator. */
 function filtrarDemandas(ds, filtro = app.demFiltro, urg = app.demUrg, rel = app.demRel) {
+  const us = urgMarcadas(urg), rs = relMarcados(rel);
   return ds.filter(d => {
     if (filtro === 'abertas' && d.atendimento) return false;
     if (filtro === 'atendidas' && !d.atendimento) return false;
-    if (FILTROS_URGENCIA[urg] && urgenciaDaDemanda(d) !== urg) return false;
-    if (FILTROS_RELATOR[rel]) {
+    if (us.length && !us.includes(urgenciaDaDemanda(d))) return false;
+    if (rs.length) {
       const r = relatorPlenarioDaDemanda(d);
-      if (r === null || r !== (rel === 'com')) return false;
+      if (r === null || !rs.includes(r ? 'com' : 'sem')) return false;
     }
     return true;
   });
 }
 
+/** As faixas em que a tela e o PDF separam as demandas do recorte (pedido de
+ *  07/12/2026): uma por caixa de urgência marcada e, dentro, uma por caixa de
+ *  relator marcada; só relator marcado = faixas de relator. Nenhuma caixa
+ *  marcada = [] (fica por deputado, como sempre). Faixa vazia não entra.
+ *  → [{ titulo, demandas, sub: [{ titulo, demandas }] }] */
+function faixasDoRecorte(ds, urg = app.demUrg, rel = app.demRel) {
+  const us = urgMarcadas(urg), rs = relMarcados(rel);
+  const porRel = l => rs.map(r => ({ titulo: TITULOS_RELATOR[r], demandas: l.filter(d => relatorPlenarioDaDemanda(d) === (r === 'com')) }))
+    .filter(f => f.demandas.length);
+  if (!us.length) return porRel(ds).map(f => ({ ...f, sub: [] }));
+  return us.map(u => {
+    const demandas = ds.filter(d => urgenciaDaDemanda(d) === u);
+    return { titulo: TITULOS_URGENCIA[u], demandas, sub: porRel(demandas) };
+  }).filter(f => f.demandas.length);
+}
+
+/** Os filtros de urgência e de relator em palavras ("com urgência aprovada ou sem requerimento de urgência, com relator…"). */
+function descricaoDosGrupos(urg = app.demUrg, rel = app.demRel) {
+  return [urgMarcadas(urg).map(u => FILTROS_URGENCIA[u]).join(' ou '), relMarcados(rel).map(r => FILTROS_RELATOR[r]).join(' ou ')]
+    .filter(Boolean).join(', ');
+}
+
 /** O recorte em palavras ("só as demandas em aberto, com urgência aprovada"); '' = sem filtro. */
 function descricaoDoRecorte() {
-  return [{ abertas: 'só as demandas em aberto', atendidas: 'só as demandas atendidas' }[app.demFiltro], FILTROS_URGENCIA[app.demUrg], FILTROS_RELATOR[app.demRel]]
+  return [{ abertas: 'só as demandas em aberto', atendidas: 'só as demandas atendidas' }[app.demFiltro], descricaoDosGrupos()]
     .filter(Boolean).join(', ');
 }
 
 function limparFiltrosDemandas() {
-  app.demUrg = 'todas'; app.demRel = 'todos';
+  app.demUrg = []; app.demRel = [];
   sincronizarCaixasDeGrupo();
   definirFiltroDemandas('todas');
 }
 
-/** Marca, em cada grupo, só a caixa do valor em vigor (nenhuma = sem filtro naquele grupo). */
+/** Põe as caixas de urgência e de relator de acordo com o estado. */
 function sincronizarCaixasDeGrupo() {
-  document.querySelectorAll('[data-dem-urg]').forEach(el => { el.checked = el.dataset.demUrg === app.demUrg; });
-  document.querySelectorAll('[data-dem-rel]').forEach(el => { el.checked = el.dataset.demRel === app.demRel; });
+  document.querySelectorAll('[data-dem-urg]').forEach(el => { el.checked = urgMarcadas().includes(el.dataset.demUrg); });
+  document.querySelectorAll('[data-dem-rel]').forEach(el => { el.checked = relMarcados().includes(el.dataset.demRel); });
 }
 
-/** Define o filtro de urgência ('urg') ou de relator de Plenário ('rel'); uma opção por grupo. */
-function definirFiltroGrupo(grupo, valor) {
-  if (grupo === 'urg') app.demUrg = FILTROS_URGENCIA[valor] ? valor : 'todas';
-  else app.demRel = FILTROS_RELATOR[valor] ? valor : 'todos';
-  sincronizarCaixasDeGrupo();
+/** Lê as caixas marcadas (várias por grupo) para o estado e redesenha. */
+function lerCaixasDeGrupo() {
+  app.demUrg = [...document.querySelectorAll('[data-dem-urg]')].filter(el => el.checked).map(el => el.dataset.demUrg);
+  app.demRel = [...document.querySelectorAll('[data-dem-rel]')].filter(el => el.checked).map(el => el.dataset.demRel);
   renderizarDemandas();
 }
 
@@ -3965,14 +3995,14 @@ function renderizarDemandas() {
   // Com filtro ligado, deputado sem nenhuma demanda no recorte sai da lista.
   const nomes = [...grupos.keys()].sort(ordemPorNome).filter(n => filtrarDemandas(grupos.get(n)).length);
   const ocultas = app.demandas.length - filtrarDemandas(app.demandas).length;
-  const soAtendimento = app.demUrg === 'todas' && app.demRel === 'todos';
+  const soAtendimento = !urgMarcadas().length && !relMarcados().length;
   const recorte = descricaoDoRecorte();
   const vazioFiltro = soAtendimento ? {
     abertas:   `Nenhuma demanda em aberto — todas as ${app.demandas.length} registradas foram atendidas.`,
     atendidas: `Nenhuma demanda atendida ainda — as ${app.demandas.length} registradas estão em aberto.`,
   }[filtro] : `Nenhuma das ${app.demandas.length} demandas registradas está neste recorte (${recorte}).`;
   // Com o filtro de relator ligado, demanda antiga (sem relator e parecer gravados) não entra — e isso é dito.
-  const semDado = app.demRel !== 'todos' ? app.demandas.filter(d => relatorPlenarioDaDemanda(d) === null).length : 0;
+  const semDado = relMarcados().length ? app.demandas.filter(d => relatorPlenarioDaDemanda(d) === null).length : 0;
 
   side.innerHTML = nomes.length ? nomes.map(n => {
     const ds = grupos.get(n);
@@ -3997,13 +4027,24 @@ function renderizarDemandas() {
       : `<div class="dem-aviso-filtro">Filtros ligados (${esc(recorte)}): ${app.demandas.length - ocultas} de ${app.demandas.length} demandas no recorte.` +
         (semDado ? ` ${semDado} demanda(s) antiga(s) ficam de fora por não terem o relator registrado — o ↻ do cartão busca na Câmara.` : '') +
         ' O relatório em PDF segue o filtro. <a data-mostrar-todas>Mostrar todas</a></div>';
-  wrap.innerHTML = aviso + (nomes.length
-    ? nomes.map(n => `
+  // Com caixa de urgência ou de relator marcada, a lista se separa em faixas
+  // (grupo em cima, deputados dentro); sem nenhuma, fica por deputado.
+  const porDeputado = ds => {
+    const m = new Map();
+    for (const d of ds) { const g = grupoDemanda(d); if (!m.has(g)) m.set(g, []); m.get(g).push(d); }
+    return [...m.keys()].sort(ordemPorNome).map(n => `
     <div class="dem-grupo" data-grupo="${esc(n)}">
       <div class="dem-grupo-titulo">${esc(n)}</div>
-      ${filtrarDemandas(grupos.get(n)).map(cardDemandaHTML).join('')}
-    </div>`).join('')
-    : `<div class="empty-state"><p>${vazioFiltro}</p></div>`);
+      ${m.get(n).map(cardDemandaHTML).join('')}
+    </div>`).join('');
+  };
+  const noRecorte = filtrarDemandas(app.demandas);
+  const faixas = faixasDoRecorte(noRecorte);
+  const qtd = n => `<small>${n} ${n === 1 ? 'proposição' : 'proposições'}</small>`;
+  const corpo = !faixas.length ? porDeputado(noRecorte) : faixas.map(f => `
+    <div class="dem-faixa">${esc(f.titulo)} ${qtd(f.demandas.length)}</div>
+    ${f.sub.length ? f.sub.map(sf => `<div class="dem-subfaixa">${esc(sf.titulo)} ${qtd(sf.demandas.length)}</div>${porDeputado(sf.demandas)}`).join('') : porDeputado(f.demandas)}`).join('');
+  wrap.innerHTML = aviso + (nomes.length ? corpo : `<div class="empty-state"><p>${vazioFiltro}</p></div>`);
   wrap.querySelector('[data-mostrar-todas]')?.addEventListener('click', limparFiltrosDemandas);
 
   wrap.querySelectorAll('[data-acao]').forEach(btn => btn.addEventListener('click', () => {
@@ -4206,13 +4247,15 @@ function _blocoRelatorioHTML(d, reunioes) {
 // O relatório é organizado POR DEPUTADO (pedido do usuário): cada um com o
 // próprio placar e, dentro, "Em aberto" antes de "Atendidas" — é o que cobra
 // ação na conversa com o gabinete.
-function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'todas', outrosFiltros = '') {
+function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'todas', outrosFiltros = '', faixas = []) {
   const { abertas, atendidas } = separarDemandasRelatorio(demandas);
   // Relatório recortado pelo filtro da tela diz que é recorte, no título e na
   // linha de totais — senão "Demandas de Deputados" com só as atendidas passa
   // por ser o quadro completo.
   // `outrosFiltros`: os filtros de urgência e de relator de Plenário, em palavras ("com urgência aprovada").
-  const rotRecorte = [{ abertas: 'Somente demandas em aberto', atendidas: 'Somente demandas atendidas' }[recorte] || (outrosFiltros ? 'Somente demandas' : ''), outrosFiltros].filter(Boolean).join(', ');
+  const rotRecorte = [{ abertas: 'Somente demandas em aberto', atendidas: 'Somente demandas atendidas' }[recorte] || (outrosFiltros && !(faixas || []).length ? 'Somente demandas' : ''),
+    // Com faixas, o título não repete os grupos: as próprias faixas e a linha de totais já dizem.
+    (faixas || []).length ? '' : outrosFiltros].filter(Boolean).join(', ');
   const grupos = new Map();
   for (const d of demandas || []) {
     const g = grupoDemanda(d);
@@ -4220,8 +4263,12 @@ function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'toda
     grupos.get(g).push(d);
   }
   const nomes = [...grupos.keys()].sort(ordemPorNome);
-  const secoes = nomes.map(n => {
-    const ds = grupos.get(n);
+  const secoesDe = lista => {
+    const m = new Map();
+    for (const d of lista) { const g = grupoDemanda(d); if (!m.has(g)) m.set(g, []); m.get(g).push(d); }
+    return [...m.keys()].sort(ordemPorNome).map(n => secaoDep(n, m.get(n))).join('');
+  };
+  const secaoDep = (n, ds) => {
     const s = separarDemandasRelatorio(ds);
     const sub = (t, l) => l.length
       ? `<h3>${t} (${l.length})</h3>${l.map(d => _blocoRelatorioHTML(d, reunioes)).join('')}` : '';
@@ -4229,7 +4276,13 @@ function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'toda
       <h2>${esc(n)} <span class="h2m">· ${ds.length} demanda(s)${recorte === 'todas' ? ` · ${s.abertas.length} em aberto` : ''}</span></h2>
       ${sub('Em aberto', s.abertas)}${sub('Atendidas', s.atendidas)}
     </section>`;
-  }).join('');
+  };
+  // `faixas` (faixasDoRecorte): com caixa de urgência ou de relator marcada, o
+  // PDF se separa por grupo, como a tela; sem faixas, fica por deputado.
+  const qtd = n => `<small>${n} ${n === 1 ? 'proposição' : 'proposições'}</small>`;
+  const secoes = !(faixas || []).length ? secoesDe(demandas || []) : faixas.map(f => `
+    <div class="faixa">${esc(f.titulo)} ${qtd(f.demandas.length)}</div>
+    ${(f.sub || []).length ? f.sub.map(sf => `<div class="subfaixa">${esc(sf.titulo)} ${qtd(sf.demandas.length)}</div>${secoesDe(sf.demandas)}`).join('') : secoesDe(f.demandas)}`).join('');
   const hoje = new Date().toLocaleDateString('pt-BR');
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
     <title>Demandas de Deputados — ${hoje}</title>
@@ -4249,6 +4302,9 @@ function _htmlRelatorioDemandas(demandas, logoDataUrl, reunioes, recorte = 'toda
     .h2m { font-size: 8.5pt; color: #6b7280; font-weight: 400; }
     h3 { font-size: 9.5pt; color: #374151; margin: 8px 0 4px; }
     .dep h2 { page-break-after: avoid; }
+    .faixa { background: #046A38; color: #fff; font-size: 11pt; font-weight: 700; padding: 5px 10px; border-radius: 4px; margin: 16px 0 4px; page-break-after: avoid; }
+    .subfaixa { color: #046A38; font-size: 10pt; font-weight: 700; border-left: 4px solid #00A859; background: #eef8f2; padding: 3px 8px; margin: 10px 0 2px; page-break-after: avoid; }
+    .faixa small, .subfaixa small { font-weight: 400; font-size: 8.5pt; opacity: .85; margin-left: 6px; }
     .dem { border: 1px solid #e5e7eb; border-radius: 6px; padding: 7px 10px; margin-bottom: 7px;
            page-break-inside: avoid; }
     .dem-t { font-weight: 700; font-size: 10pt; margin-bottom: 2px; }
@@ -4278,7 +4334,7 @@ function abrirModalRelatorio() {
   // O relatório segue o filtro da tela: só entram os deputados com demanda no
   // recorte, e o modal diz qual recorte é antes de gerar.
   const noRecorte = filtrarDemandas(app.demandas);
-  if (!noRecorte.length) return mostrarToast(app.demUrg !== 'todas' || app.demRel !== 'todos' ? 'Nenhuma demanda neste recorte para o relatório.'
+  if (!noRecorte.length) return mostrarToast(urgMarcadas().length || relMarcados().length ? 'Nenhuma demanda neste recorte para o relatório.'
     : app.demFiltro === 'atendidas' ? 'Nenhuma demanda atendida para o relatório.' : 'Nenhuma demanda em aberto para o relatório.', 'erro');
   const grupos = new Map();
   for (const d of noRecorte) {
@@ -4315,7 +4371,7 @@ async function gerarRelatorioDemandas() {
   if (win.closed) return;
   win.document.open();
   win.document.write(_htmlRelatorioDemandas(selecionadas, logoDataUrl, _reunioesCache, recorte,
-    [FILTROS_URGENCIA[app.demUrg], FILTROS_RELATOR[app.demRel]].filter(Boolean).join(', ')));
+    descricaoDosGrupos(), faixasDoRecorte(selecionadas)));
   win.document.close();
 
   let impresso = false;

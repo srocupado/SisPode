@@ -126,28 +126,44 @@ const cb = () => document.getElementById('dem-so-abertas');
   ok(/só as demandas atendidas/.test(document.getElementById('rel-recorte').textContent), 'e avisa que o relatório segue o filtro');
 
   console.log('\n== caixas de urgência e de relator de Plenário ==');
-  av(`limparFiltrosDemandas(); app.demandas[0].situacao = 'Pronta para Pauta'; app.demandas[0].tramite = { plenario: { relator: { nome: 'Dep. X', desde: '2026-07-01' } } };
+  av(`limparFiltrosDemandas(); app.demandas[0].situacao = 'Urgência aprovada (REQ. 1/2026)'; app.demandas[0].tramite = { plenario: { relator: { nome: 'Dep. X', desde: '2026-07-01' } } };
       app.demandas[2].tramite = { plenario: { relator: null } }; renderizarDemandas()`);
   const cx = id => document.getElementById(id);
   const marca = (id, v) => { cx(id).checked = v; cx(id).dispatchEvent(new Event('change')); };
   ok(['dem-urg-aprovada', 'dem-urg-apresentado', 'dem-urg-sem', 'dem-rel-com', 'dem-rel-sem'].every(id => cx(id) && cx(id).type === 'checkbox' && !cx(id).checked),
      'as cinco caixas existem e começam desmarcadas');
   ok([...document.querySelectorAll('.dem-filtro-titulo')].map(e => e.textContent).join('|') === 'Atendimento|Urgência|Relator de Plenário', 'cada grupo tem o seu título');
+  const faixas = () => [...document.querySelectorAll('#dem-wrap .dem-faixa, #dem-wrap .dem-subfaixa')].map(e => (e.classList.contains('dem-subfaixa') ? '> ' : '') + e.textContent.replace(/\s+/g, ' ').trim());
+  ok(faixas().length === 0 && document.querySelectorAll('#dem-wrap .dem-grupo').length === 3, 'sem caixa marcada: sem faixas, lista por deputado');
   marca('dem-urg-sem', true);
-  ok(av('app.demUrg') === 'sem', 'marcar "Sem requerimento" liga o filtro de urgência');
+  ok(av('app.demUrg.join()') === 'sem' && faixas().join('|') === 'Sem requerimento de urgência 4 proposições', `uma caixa: uma faixa (${faixas().join('|')})`);
+  marca('dem-urg-aprovada', true);
+  ok(av('app.demUrg.join()') === 'aprovada,sem' && cx('dem-urg-sem').checked && cx('dem-urg-aprovada').checked, 'no mesmo grupo dá para marcar mais de uma');
+  ok(faixas().join('|') === 'Urgência aprovada 1 proposição|Sem requerimento de urgência 4 proposições' && cartoes().length === 5,
+     `a lista se separa em faixas, na ordem fixa (${faixas().join('|')})`);
+  ok(cartoes()[0] === 'PL 1/2025' && document.querySelectorAll('#dem-wrap .dem-grupo[data-grupo="Deputado Gilson Daniel"]').length === 2,
+     'o deputado aparece dentro de cada faixa em que tem proposição');
   marca('dem-urg-apresentado', true);
-  ok(av('app.demUrg') === 'apresentado' && !cx('dem-urg-sem').checked && cx('dem-urg-apresentado').checked, 'no mesmo grupo, marcar uma desmarca a outra');
-  marca('dem-rel-com', true);
-  ok(av('app.demRel') === 'com' && cx('dem-urg-apresentado').checked, 'grupos diferentes se somam (urgência continua marcada)');
-  ok(cartoes().join(',') === av(`filtrarDemandas(app.demandas, 'todas', 'apresentado', 'com').map(d => d.chave).join(',')`), 'a lista mostra o recorte dos dois grupos');
-  marca('dem-urg-apresentado', false);
-  ok(av('app.demUrg') === 'todas' && cartoes().join(',') === 'PL 1/2025', `desmarcar tira só aquele grupo; fica o relator de Plenário (${cartoes().join(', ')})`);
-  marca('dem-rel-sem', true);
-  ok(av('app.demRel') === 'sem' && !cx('dem-rel-com').checked && cartoes().join(',') === 'PL 3/2025', `"Sem relator" troca a escolha do grupo (${cartoes().join(', ')})`);
+  ok(faixas().length === 2 && cartoes().length === 5, 'faixa sem proposição não aparece');
+  marca('dem-rel-com', true); marca('dem-rel-sem', true);
+  ok(av('app.demRel.join()') === 'com,sem' && cartoes().join(',') === 'PL 1/2025,PL 3/2025', `relator: as duas caixas juntas; só entra quem tem o dado (${cartoes().join(', ')})`);
+  ok(faixas().join('|') === 'Urgência aprovada 1 proposição|> Com relator designado em Plenário 1 proposição|Sem requerimento de urgência 1 proposição|> Sem relator designado em Plenário 1 proposição',
+     `urgência em cima, relator dentro (${faixas().join('|')})`);
+  ok(/com urgência aprovada ou com requerimento de urgência apresentado ou sem requerimento de urgência, com relator designado em Plenário ou sem relator designado em Plenário/.test(document.querySelector('.dem-aviso-filtro').textContent), 'o aviso descreve todas as caixas marcadas');
+  for (const id of ['dem-urg-aprovada', 'dem-urg-apresentado', 'dem-urg-sem']) marca(id, false);
+  ok(faixas().join('|') === 'Com relator designado em Plenário 1 proposição|Sem relator designado em Plenário 1 proposição', `só relator marcado: as faixas são de relator (${faixas().join('|')})`);
   cbAt().checked = true; cbAt().dispatchEvent(new Event('change'));
-  ok(cx('dem-rel-sem').checked && cartoes().length === 0, 'e soma com "Só atendidas" (nenhuma atendida sem relator)');
+  ok(cx('dem-rel-sem').checked && cartoes().length === 0, 'e soma com "Só atendidas" (nenhuma atendida com dado de relator)');
+  cbAt().checked = false; cbAt().dispatchEvent(new Event('change'));
+  const pdf = av(`_htmlRelatorioDemandas(filtrarDemandas(app.demandas), null, [], 'todas', descricaoDosGrupos(), faixasDoRecorte(filtrarDemandas(app.demandas)))`);
+  const iC = pdf.indexOf('class="faixa">Com relator'), iS = pdf.indexOf('class="faixa">Sem relator');
+  ok(iC > 0 && iS > iC && pdf.indexOf('PL 1/2025') > iC && pdf.indexOf('PL 1/2025') < iS && pdf.indexOf('PL 3/2025') > iS && !/PL 2\/2025/.test(pdf), 'o PDF sai separado nas mesmas faixas');
+  marca('dem-urg-aprovada', true);
+  const pdf2 = av(`_htmlRelatorioDemandas(filtrarDemandas(app.demandas), null, [], 'todas', descricaoDosGrupos(), faixasDoRecorte(filtrarDemandas(app.demandas)))`);
+  ok(/class="faixa">Urgência aprovada[\s\S]*class="subfaixa">Com relator designado em Plenário[\s\S]*PL 1\/2025/.test(pdf2) && !/PL 3\/2025/.test(pdf2), 'com urgência e relator: faixa e subfaixa no PDF');
+  ok(!/class="faixa"/.test(av(`_htmlRelatorioDemandas(app.demandas, null, [], 'todas')`)), 'sem caixa marcada o PDF continua por deputado, sem faixas');
   av('limparFiltrosDemandas()');
-  ok(!cx('dem-rel-sem').checked && !cbAt().checked && cartoes().length === 5, 'limpar os filtros desmarca tudo e volta às 5');
+  ok(!cx('dem-rel-sem').checked && !cx('dem-urg-aprovada').checked && faixas().length === 0 && cartoes().length === 5, 'limpar os filtros desmarca tudo e volta às 5, por deputado');
 
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
