@@ -126,6 +126,13 @@ const EV = { id: 85700, data: '2026-12-09', hora: '13:55' };
     await A.rotinaAuto(EV, a.cfg);
     ok(a.execs[0].chaves && a.execs[0].chaves.length === 2, 'com mais de uma chave, a rotina entrega a roda ao painel');
     ok(/Chaves \(revezamento\): Admin 2 · Pedro 1/.test(a.edicoes[a.edicoes.length - 1]), 'e o resumo diz quantas notas saíram em cada chave');
+    const c = ambiente({ respostas: [{ ...RESULTADO, comNota: 2, notas: { total: 3, ok: 2, erro: 1, segundaRodada: { tentadas: 2, recuperadas: 1 } }, revezamento: Object.assign([{ dono: 'Admin', notas: 3 }, { dono: 'Pedro', notas: 2 }], { socorros: 1 }) }] });
+    await A.rotinaAuto(EV, c.cfg);
+    const fimC = c.edicoes[c.edicoes.length - 1];
+    ok(/Segunda tentativa: 1 de 2 nota\(s\) que tinham falhado saíram na nova rodada/.test(fimC) && /1 nota\(s\) falharam numa chave e foram tentadas em outra/.test(fimC) && /1 sem nota \(1 falha\(s\) na geração\)/.test(fimC),
+       'o resumo conta a segunda tentativa, o socorro entre chaves e o que continuou sem nota');
+    ok(/2 nota\(s\) falharam \(provedor de IA instável\) — tento de novo em 3 min/.test(A.textoProgresso(EV, { fase: 'notas', erro: 2, ok: 4, total: 6, aguardando2a: 3 })) &&
+       /segunda tentativa das notas que falharam/.test(A.textoProgresso(EV, { fase: 'notas', segundaRodada: true, ok: 4, total: 6 })), 'e o grupo vê a espera e a segunda tentativa no aviso de progresso');
     const b = ambiente({ chaves: [duas[0]] });
     await A.rotinaAuto(EV, b.cfg);
     ok(!('chaves' in b.execs[0]) && !/revezamento/.test(b.edicoes[b.edicoes.length - 1]), 'só a chave do admin: nada muda');
@@ -144,6 +151,22 @@ const EV = { id: 85700, data: '2026-12-09', hora: '13:55' };
     const r = await ctx.gerarAnaliseItem('a'); await ctx.gerarAnaliseItem('b', true); await ctx.gerarAnaliseItem('c');
     ok(usadas.join() === 'a:k1:m1:,b:k2:m2:f,c:k1:m1:' && r === 'feito', `cada nota numa chave, em rodízio, com os argumentos preservados (${usadas.join()})`);
     ok(ctx.__revezamento.usos.join() === '2,1' && ctx.config.nomeUsuario === 'Admin (via bot)', 'conta as notas por chave e mantém o resto da configuração');
+    // nota que falha numa chave: uma tentativa em outra, de preferência de outro provedor
+    const u2 = []; let falhar = new Set(['g1']);
+    const c2 = { config: {} };
+    c2.chrome = { storage: { local: { get: (k, cb) => cb({ config: c2.config }), set: (o, cb) => { c2.config = o.config; cb(); } } } };
+    c2.gerarAnaliseItem = async it => { u2.push(`${it.n}:${c2.config.apiKey}`); it.analiseStatus = falhar.has(c2.config.apiKey) ? 'erro' : 'ok'; };
+    c2.globalThis = c2; vm.createContext(c2);
+    vm.runInContext(fonte + '\ninstalarRevezamentoNaPagina([{ provedor: "gemini", apiKey: "g1", modelo: "m" }, { provedor: "gemini", apiKey: "g2", modelo: "m" }, { provedor: "anthropic", apiKey: "a1", modelo: "c" }]);', c2);
+    const i1 = { n: 1 }, i2 = { n: 2 };
+    await c2.gerarAnaliseItem(i1); await c2.gerarAnaliseItem(i2);
+    ok(u2.join() === '1:g1,1:a1,2:g2' && i1.analiseStatus === 'ok', `falhou no Gemini: tenta na chave de OUTRO provedor (${u2.join()})`);
+    ok(c2.__revezamento.socorros === 1 && c2.__revezamento.usos.join() === '1,1,1', 'conta o socorro e o uso das duas chaves');
+    falhar = new Set(['a1', 'g1', 'g2']); const i3 = { n: 3 }; u2.length = 0;
+    await c2.gerarAnaliseItem(i3);
+    ok(u2.length === 2 && i3.analiseStatus === 'erro', 'falhou também na outra: para em duas tentativas (não fica rodando a roda)');
+    ok(/if \(notas\.erro > 0\) \{[\s\S]*?setTimeout\(r, ESPERA_2A_RODADA_MS\)[\s\S]*?notas = await gerarEAguardar\(/.test(W) && require(path.join(RAIZ, 'bot', 'src', 'worker.js'))._teste.ESPERA_2A_RODADA_MS === 180000,
+       'segunda rodada: com nota falhada, espera 3 min e roda o "Gerar todas" de novo (só as sem nota)');
     ok(/page\.evaluate\(instalarRevezamentoNaPagina/.test(W) && /emRodizio = Array\.isArray\(chaves\) && chaves\.length > 1/.test(W), 'o painel só entra em rodízio com mais de uma chave');
     ok(/if \(pdfEnviado\) \{[\s\S]*?importarPautaPdf\(bytes\.buffer, [^)]*null, \{ automatico: true \}\)/.test(W), 'o PDF do grupo entra pela importação automática (que nunca sobrescreve)');
   }

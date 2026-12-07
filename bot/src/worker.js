@@ -249,6 +249,8 @@ async function conferirPareceresNovos(page, { desde, regerar = true, onProgress,
   return out;
 }
 
+const ESPERA_2A_RODADA_MS = 3 * 60e3;   // pausa antes de tentar de novo as notas que falharam
+
 /**
  * Roda DENTRO do painel (page.evaluate): passa a trocar a chave da configuração antes de cada geração de nota,
  * em rodízio, e conta quantas saíram em cada uma (globalThis.__revezamento.usos). A geração relê a configuração
@@ -258,11 +260,23 @@ async function conferirPareceresNovos(page, { desde, regerar = true, onProgress,
 function instalarRevezamentoNaPagina(lista) {
   const original = gerarAnaliseItem; let i = 0;
   const usar = c => new Promise(r => chrome.storage.local.get('config', d => chrome.storage.local.set({ config: { ...(d.config || {}), provedor: c.provedor, apiKey: c.apiKey, modelo: c.modelo } }, r)));
-  globalThis.__revezamento = { usos: lista.map(() => 0) };
+  globalThis.__revezamento = { usos: lista.map(() => 0), socorros: 0 };
   globalThis.gerarAnaliseItem = async function (...args) {
     const k = i++ % lista.length;
     await usar(lista[k]); globalThis.__revezamento.usos[k]++;
-    return original.apply(this, args);
+    const r = await original.apply(this, args);
+    // A nota FALHOU nesta chave (provedor sobrecarregado, cota): uma tentativa em outra chave da roda — de
+    // preferência de outro provedor, porque a sobrecarga costuma ser do modelo, não da chave.
+    const it = args[0];
+    if (it && it.analiseStatus === 'erro') {
+      const outras = lista.map((c, n) => n).filter(n => n !== k);
+      const s = outras.find(n => lista[n].provedor !== lista[k].provedor) ?? outras[0];
+      if (s !== undefined) {
+        await usar(lista[s]); globalThis.__revezamento.usos[s]++; globalThis.__revezamento.socorros++;
+        return original.apply(this, args);
+      }
+    }
+    return r;
   };
 }
 /* eslint-enable no-undef */
@@ -355,6 +369,15 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
     if (perfil?.apiKey) {
       await fase('notas', pauta);
       notas = await gerarEAguardar(page, { timeoutMin, onProgress: p => fase('notas', { ...pauta, ...p }) });
+      // SEGUNDA RODADA (07/12/2026): nota que falhou (provedor em alta demanda, depois das tentativas da própria
+      // chamada) é tentada de novo, uma vez, alguns minutos depois — o "Gerar todas" só pega as que não têm nota.
+      if (notas.erro > 0) {
+        const falharam = notas.erro;
+        await fase('notas', { ...pauta, ...notas, aguardando2a: Math.round(ESPERA_2A_RODADA_MS / 60e3) });
+        await new Promise(r => setTimeout(r, ESPERA_2A_RODADA_MS));
+        notas = await gerarEAguardar(page, { timeoutMin, onProgress: p => fase('notas', { ...pauta, ...p, segundaRodada: true }) });
+        notas.segundaRodada = { tentadas: falharam, recuperadas: Math.max(0, falharam - notas.erro) };
+      }
     }
 
     // Parecer novo nas notas que já existiam: confere uma vez e regera onde saiu texto novo. Falha aqui não
@@ -369,6 +392,8 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
       // quantas notas saíram em cada chave (vai no resumo) e a configuração do painel de volta à do administrador
       const usos = await page.evaluate(() => (globalThis.__revezamento || {}).usos || []).catch(() => []);
       revezamento = chaves.map((c, k) => ({ dono: c.dono || `chave ${k + 1}`, notas: usos[k] || 0 }));
+      const socorros = await page.evaluate(() => (globalThis.__revezamento || {}).socorros || 0).catch(() => 0);
+      if (socorros) revezamento.socorros = socorros;
       await page.evaluate(c => new Promise(r => chrome.storage.local.get('config', d => chrome.storage.local.set({ config: { ...(d.config || {}), ...c } }, r))),
         { provedor: perfil.provedor, apiKey: perfil.apiKey, modelo: perfil.modelo }).catch(() => {});
     }
@@ -590,4 +615,4 @@ async function resumoSessao({ pautaId, dataISO }) {
   }
 }
 
-module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, instalarRevezamentoNaPagina, emUso: () => _emUso } };
+module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, instalarRevezamentoNaPagina, ESPERA_2A_RODADA_MS, emUso: () => _emUso } };

@@ -51,7 +51,8 @@ function textoInicio(ev, temChave) {
 }
 function textoProgresso(ev, p) {
   const titulo = p.titulo ? ` — ${p.titulo}` : '';
-  if (p.fase === 'notas') return `⚙️ Modo automático${titulo}: gerando as notas… ${p.ok ?? 0}/${p.total ?? p.numItens ?? '?'}${p.erro ? ` · ${p.erro} falha(s)` : ''}`;
+  if (p.fase === 'notas' && p.aguardando2a) return `⚙️ Modo automático${titulo}: ${p.erro} nota(s) falharam (provedor de IA instável) — tento de novo em ${p.aguardando2a} min. ${p.ok ?? 0}/${p.total ?? '?'} prontas.`;
+  if (p.fase === 'notas') return `⚙️ Modo automático${titulo}: ${p.segundaRodada ? 'segunda tentativa das notas que falharam' : 'gerando as notas'}… ${p.ok ?? 0}/${p.total ?? p.numItens ?? '?'}${p.erro ? ` · ${p.erro} falha(s)` : ''}`;
   if (p.fase === 'atualizacoes') return `⚙️ Modo automático${titulo}: ${p.regerando ? `saiu parecer novo do ${p.regerando} — regerando a nota…` : 'verificando se saiu parecer novo nas matérias que já tinham nota…'}`;
   if (p.fase === 'material') return `⚙️ Modo automático${titulo}: montando o PDF, os apelidos e os itens do Podemos…`;
   return `⚙️ Modo automático: importando a ${pautaBR(ev)}…`;
@@ -68,6 +69,8 @@ function textoResumo(ev, r) {
     r.existente ? '• Pauta: já estava no SisPode — mantida como a equipe deixou.' : ev.pdf || ev.ehPdf ? '• Pauta: importada do PDF enviado no grupo.' : '• Pauta: importada do site da Câmara.',
     r.semChave ? `• Notas: não gerei (o administrador está sem chave de IA no /config) — ${r.comNota || 0} de ${r.numItens} já tinham nota.`
       : `• Notas: ${r.comNota || 0} de ${r.numItens} com nota${semNota > 0 ? ` — ${semNota} sem nota${falhas ? ` (${falhas} falha(s) na geração)` : ''}: gere no painel ou com /analisar` : ''}.`,
+    ...(r.notas && r.notas.segundaRodada ? [`• Segunda tentativa: ${r.notas.segundaRodada.recuperadas} de ${r.notas.segundaRodada.tentadas} nota(s) que tinham falhado saíram na nova rodada.`] : []),
+    ...(r.revezamento && r.revezamento.socorros ? [`• ${r.revezamento.socorros} nota(s) falharam numa chave e foram tentadas em outra da roda.`] : []),
     ...((r.revezamento || []).filter(x => x.notas).length > 1 ? [`• Chaves (revezamento): ${r.revezamento.filter(x => x.notas).map(x => `${x.dono} ${x.notas}`).join(' · ')}.`] : []),
     `• Responsáveis: ${cargaResponsaveis(r.responsaveis) || '—'}.`,
     `• Itens do Podemos: ${r.podemos && r.podemos.total ? `${r.podemos.total} (mensagem abaixo)` : 'nenhum de autoria, apensado ou relatoria'}.`];
