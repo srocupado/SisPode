@@ -1445,7 +1445,7 @@ async function enriquecerItem(it) {
     // lida no portal (PL 2475/2025, 04/11/2026). Fica marcada para o
     // Reverificar; a geração tenta de novo sob demanda (escolherDocumentos).
     try {
-      const apensados = await resolverApensados(prop.id);
+      const apensados = await resolverApensados(prop.id, `${alvo.sigla} ${alvo.numero}/${alvo.ano}`);
       it.enriquecimento.apensados = apensados;
       it.enriquecimento.apensadosPodemos = apensados.filter(ap => ap.autoriaPodemos);
       const incertos = apensados.filter(ap => ap.autoriaIncerta).length;
@@ -1644,14 +1644,22 @@ async function fetchXmlPortal(url, tentativas = 3) {
 // O índice de proposições da busca do site da Câmara: serviço à parte da API de
 // Dados Abertos e do SitCamaraWS — em 05/11/2026 os dois davam 504 e a busca
 // respondia em 1 s. Aceita consulta por campo (Elasticsearch).
-async function buscaPortalProposicoes(q) {
-  const r = await fetch('https://www.camara.leg.br/busca-api/api/v1/busca/proposicoes/_search', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ order: 'relevancia', pagina: 1, q }),
-    ...((typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(15000) } : {}),
-  });
-  if (!r.ok) throw new Error(`HTTP ${r.status} na busca do portal`);
-  return (((await r.json()).hits || {}).hits || []).map(h => h._source || {});
+async function buscaPortalProposicoes(q, paginas = 1) {
+  const out = [];
+  for (let pagina = 1; pagina <= paginas; pagina++) {
+    const r = await fetch('https://www.camara.leg.br/busca-api/api/v1/busca/proposicoes/_search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: 'relevancia', pagina, q }),
+      ...((typeof AbortSignal !== 'undefined' && AbortSignal.timeout) ? { signal: AbortSignal.timeout(15000) } : {}),
+    });
+    if (!r.ok) throw new Error(`HTTP ${r.status} na busca do portal`);
+    const j = await r.json();
+    const hits = ((j.hits || {}).hits || []).map(h => h._source || {});
+    out.push(...hits);
+    const total = Number(j.hits?.total?.value ?? j.hits?.total ?? 0);
+    if (!hits.length || out.length >= total) break;
+  }
+  return out;
 }
 const _urlTeor = cod => cod ? `https://www.camara.leg.br/proposicoesWeb/prop_mostrarintegra?codteor=${cod}` : null;
 
@@ -1665,16 +1673,33 @@ async function resolveProposicaoBusca(sigla, numero, ano) {
   throw new Error('proposição não achada na busca do portal');
 }
 
-/** Árvore de apensados pela busca do portal (codProposicaoApensadaPai), nível a nível. */
-async function fetchApensadosBusca(idProp) {
+/** "Apensado ao PL 678/2024" / "Apensada à PEC 82/2007" → "PL 678/2024" (a situação que a busca do portal traz). */
+const principalDaSituacaoPortal = sit => { const m = /^\s*apensad[oa]\s+(?:à|ao|a)\s+([A-Z]+)\s+(\d+\/\d{4})\s*$/i.exec(String(sit || '')); return m ? `${m[1].toUpperCase()} ${m[2]}` : null; };
+
+/**
+ * Filhos diretos de uma proposição na busca do portal. DOIS critérios, porque nenhum basta sozinho: o campo
+ * codProposicaoApensadaPai vem 0 em parte das apensadas, e a situação ("Apensado ao PL 4983/2023") depende de
+ * se saber o nome do pai. MEDIDO em 08/12/2026: o PL 4407/2026, do Dep. Duda Ramos (PODE-RR), está apensado ao
+ * PL 4983/2023, que está apensado ao PL 1922/2022; só pelo campo, a árvore do PL 1922/2022 parava no PL 4983/2023,
+ * e o apensado do Podemos não aparecia no card. (O módulo de Líderes já usava os dois critérios desde 10/11/2026.)
+ */
+async function filhosNaBuscaPortal(no) {
+  const consultas = [buscaPortalProposicoes(`codProposicaoApensadaPai:${no.id}`, 5)];
+  if (no.nome) consultas.push(buscaPortalProposicoes(`situacaoProposicao:"${no.nome}"`, 5).then(hs => hs.filter(x => principalDaSituacaoPortal(x.situacaoProposicao) === no.nome)));
+  return (await Promise.all(consultas)).flat();
+}
+
+/** Árvore de apensados pela busca do portal, nível a nível. `rotulo` é o nome da proposição ("PL 1922/2022"), quando se sabe. */
+async function fetchApensadosBusca(idProp, rotulo = '') {
   const vistos = new Set([Number(idProp)]), out = [];
-  let nivel = [Number(idProp)];
+  let nivel = [{ id: Number(idProp), nome: String(rotulo || '').replace(/\s+/g, ' ').trim().toUpperCase() }];
   for (let prof = 0; prof < 6 && nivel.length && out.length < 60; prof++) {
-    const filhos = (await Promise.all(nivel.map(id => buscaPortalProposicoes(`codProposicaoApensadaPai:${id}`)))).flat();
+    const filhos = (await Promise.all(nivel.map(filhosNaBuscaPortal))).flat();
     nivel = [];
     for (const x of filhos) {
       if (!x.id || vistos.has(x.id)) continue;
-      vistos.add(x.id); nivel.push(x.id);
+      vistos.add(x.id);
+      nivel.push({ id: x.id, nome: `${String(x.siglaProposicao || '').toUpperCase()} ${x.numero}/${x.ano}` });
       out.push({ id: x.id, siglaTipo: String(x.siglaProposicao || ''), numero: String(x.numero), ano: String(x.ano), ementa: x.ementa || '', urlInteiroTeor: _urlTeor(x.codArquivoTeor) });
     }
   }
@@ -1900,17 +1925,22 @@ async function fetchAutoresPortal(idProp) {
   }));
 }
 
-async function fetchApensados(idProp) {
+async function fetchApensados(idProp, rotulo = '') {
   try {
     return await fetchApensadosApi(idProp);
   } catch (e) {
-    // API fora (ou detalhe de alguma relacionada sem resposta): árvore de
-    // apensadas pelo webservice do portal.
-    const alt = await fetchApensadosBusca(idProp).catch(() => null)
-             || await fetchApensadosPortal(idProp).catch(() => null);
-    if (!alt) throw e;
-    console.info(`[análise] apensados de ${idProp} lidos no portal (API: ${e.message}).`);
-    return alt;
+    // API fora (ou detalhe de alguma relacionada sem resposta): árvore de apensadas pelo portal, pelas DUAS vias
+    // (busca e webservice), somadas. Antes valia a primeira que respondesse, e a busca, sozinha, devolvia a árvore
+    // pela metade sem acusar nada (PL 1922/2022, 08/12/2026: com a API em HTTP 429, faltou o apensado do Podemos).
+    const [busca, ws] = await Promise.all([fetchApensadosBusca(idProp, rotulo).catch(() => null), fetchApensadosPortal(idProp).catch(() => null)]);
+    if (!busca && !ws) throw e;
+    const porId = new Map();
+    for (const x of [...(busca || []), ...(ws || [])]) {
+      const id = Number(x.id), ja = porId.get(id);
+      porId.set(id, ja ? { ...x, ...ja, ementa: ja.ementa || x.ementa, urlInteiroTeor: ja.urlInteiroTeor || x.urlInteiroTeor } : x);
+    }
+    console.info(`[análise] apensados de ${idProp} lidos no portal (API: ${e.message}); busca: ${busca ? busca.length : 'falhou'}, webservice: ${ws ? ws.length : 'falhou'}.`);
+    return [...porId.values()];
   }
 }
 
@@ -2005,8 +2035,8 @@ async function fetchApensadosApi(idProp) {
 // marcar quais são do Podemos). Usado pelo enriquecimento e, sob demanda, por
 // escolherDocumentos — assim o resumo do apensado sai mesmo que a nota seja
 // gerada antes de o enriquecimento assíncrono terminar.
-async function resolverApensados(idProp) {
-  const apensados = await fetchApensados(idProp);
+async function resolverApensados(idProp, rotulo = '') {
+  const apensados = await fetchApensados(idProp, rotulo);
   for (const ap of apensados) {
     try {
       const aps = await fetchAutoresProposicao(ap.id);
@@ -3866,7 +3896,8 @@ async function escolherDocumentos(it) {
   // do apensado Podemos não fique faltando.
   if (enr.apensadosPodemos === undefined && enr.idProposicao) {
     try {
-      const apensados = await resolverApensados(enr.idProposicao);
+      const alvoAp = _alvoItem(it);
+      const apensados = await resolverApensados(enr.idProposicao, `${alvoAp.sigla} ${alvoAp.numero}/${alvoAp.ano}`);
       enr.apensados = apensados;
       enr.apensadosPodemos = apensados.filter(ap => ap.autoriaPodemos);
       const incertos = apensados.filter(ap => ap.autoriaIncerta).length;
