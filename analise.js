@@ -9023,6 +9023,11 @@ function atualizarBotaoParecer(it, card) {
   // `pontos`: quantos pontos de atenção a conferência anotou. Meta da 4.0.0 ou
   // anterior só tem `aprovado`; false ali quer dizer "há pontos", sem contagem.
   const pontos = typeof m.pontos === 'number' ? m.pontos : (m.aprovado === false ? null : 0);
+  if (m.manual) {   // NTA elaborada à mão: sem modelo e sem relatório de conferência
+    btn.title = `Nota Técnica Analítica (NTA) elaborada pela equipe em ${formatDataHora(m.em)}${m.por ? ` (${m.por})` : ''}`;
+    if (btnC) btnC.style.display = 'none';
+    return;
+  }
   btn.title = `Nota Técnica Analítica (NTA) gerada em ${formatDataHora(m.em)} por ${m.por || 'equipe'} com ${m.modelo}`
     + (pontos === 0 ? '' : ` — a conferência anotou ${pontos == null ? 'pontos' : `${pontos} ponto(s)`} de atenção; veja o relatório de conferência`);
   if (btnC) btnC.style.display = 'inline-flex';
@@ -9344,9 +9349,29 @@ async function gerarParecerEspecialista(it) {
  * paged.js para número de página e índice. O parecer abre sempre, sem carimbo
  * de conferência: os pontos de atenção ficam no relatório de conferência.
  */
+/**
+ * NTA elaborada à mão pela equipe (fora do gerador): o registro guarda o documento pronto em `html`, já com a
+ * identidade da NTA e os números do índice. Abre e imprime pelo próprio Chromium, sem o Paged.js (o @page do
+ * documento numera as páginas). Não há relatório de conferência: a conferência é da NTA gerada por IA.
+ */
+function abrirParecerManual(p, documento = 'parecer') {
+  if (documento === 'conferencia') { mostrarToast('Esta NTA foi elaborada manualmente pela equipe e não tem relatório de conferência.', 'aviso'); return; }
+  if (!p.html) { mostrarToast('A NTA salva está sem o documento.', 'erro'); return; }
+  const w = window.open('', '_blank', 'width=900,height=760');
+  if (!w) { mostrarToast('Permita pop-ups para abrir a NTA.', 'aviso'); return; }
+  w.document.open();
+  w.document.write(p.html);
+  w.document.close();
+  let impresso = false;
+  const imprimir = () => { if (impresso || w.closed) return; impresso = true; try { w.focus(); w.print(); } catch (_) {} };
+  if (w.document.readyState === 'complete') setTimeout(imprimir, 300); else w.addEventListener('load', () => setTimeout(imprimir, 300));
+  setTimeout(imprimir, 5000);
+}
+
 async function abrirParecerEspecialista(it, documento = 'parecer') {
   const p = it.parecer;
   if (!p) return;
+  if (p.manual) { abrirParecerManual(p, documento); return; }
   const novoFormato = p.versao === 5;          // pe5-*.js; os salvos antes de 17/11/2026 abrem pelo código antigo
   if (!novoFormato && (!p.ficha || !p.rubrica)) { mostrarToast('Esta NTA foi gerada por uma versão anterior; gere de novo.', 'aviso'); return; }
   const conferencia = documento === 'conferencia';
