@@ -1021,7 +1021,7 @@ async function tickAbertura() {
     // / presença começa a encher).
     await enviar(
       `📝 *ABERTO O REGISTRO DE PRESENÇA NA SESSÃO ${tipo}*\n\n` +
-      `O registro de presença deve ser feito pelo INFOLEG APP\n\n` +
+      `O registro de presença pode ser feito pelo INFOLEG APP\n\n` +
       `📝 *ABERTA AS INSCRIÇÕES DE ORADORES e para BREVES COMUNICAÇÕES*\n\n` +
       `As inscrições de oradores para os itens da pauta de hoje e para as breves comunicações devem ser feitas pelo INFOLEG APP`,
       { md: true });
