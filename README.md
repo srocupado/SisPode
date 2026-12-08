@@ -732,6 +732,13 @@ Fonte primária: as **APIs públicas do app Infoleg** (cosev / ws-plenario), des
 - **Só o relatório**, com dados e só do Podemos, na identidade do print do bot: os indicadores da **bancada em relação ao Governo** — alinhamento (votos iguais à orientação do Governo sobre os votos dados), em quantas votações a maioria da bancada ficou com o Governo, coesão (votos na posição majoritária da bancada) e presença —, o quadro **por votação** (placar do Plenário, orientação do Governo, votos da bancada e os três percentuais) e a **relação nominal**: uma coluna por votação com o voto de cada deputado, quantas com o Governo, em outra posição, alinhamento e ausências. Os prints de cada votação não entram: já vão ao grupo na hora
 - **Sem consulta nova**: tudo sai do que o monitor grava a cada nominal encerrada (`/bot/monitor_sessao/{evento}/prints`). Votação em que o Governo "liberou" ou não orientou fica fora da conta de alinhamento; Art. 17 e ausentes não contam como voto (`bot/src/relatorio-votacoes.js`, `testes/bot-relatorio-votacoes.test.js`)
 
+**Mensagem de WhatsApp sobre o mérito (`/zap`)** (08/12/2026; `bot/src/zap.js`)
+- `/zap PL 1234/2026` — a mensagem que a equipe cola no WhatsApp, tirada da **nota salva no SisPode**: título com 📌, linha de identificação em itálico, blocos por tema (emoji + título em negrito), tópicos curtos com os números e a assinatura da Assessoria. Vale a nota mais completa que houver: a **NTA** (`/pareceres`, a da equipe ou a gerada na extensão; entre a da pauta e a individual, a mais recente) e, sem ela, a **nota técnica** do item (`/analises_pauta`). Sem argumento, usa o item da conversa em curso. **Sem nota não há mensagem**: o bot avisa e aponta o `/analisar` e o `/avulsa` (resumir a ementa daria um texto raso).
+- **PDF de nota técnica**: no grupo (e no privado), o PDF que traz o **cabeçalho das nossas notas** (o título começa por "Nota Técnica" e a linha seguinte traz a Liderança do Podemos: NTA, Nota Técnica curta, nota de MP, avulsa) vira a mensagem **sozinho**, com o `/auto` ligado ou não. Qualquer outro PDF (nota de consultoria, inteiro teor, briefing) só com a **legenda `zap`** ou com `/zap` **em resposta** ao arquivo — o bot não gasta chave com todo PDF que cai no grupo. Pauta, quadro comparativo, briefing e relatório de conferência não disparam sozinhos. PDF escaneado ou com fonte sem mapa de caracteres: o bot diz que não leu.
+- **Regras da mensagem** (as da NTA, no prompt): só o que está na nota; **sem posição recomendada**; **sem avaliação de imprensa** (declaração de parlamentar citada na nota pode entrar); números copiados como estão, sem conta nova; formato do WhatsApp (`*negrito*` com um asterisco, `_itálico_`), sem tabela, link ou título com `#`. O que a IA errar no formato é acertado na saída (`limparMensagem`); a assinatura entra uma vez, no fim.
+- **Conferência dos números**: todo número da mensagem tem de existir na nota — comparado pelo valor ("13" casa com "13,0"; "R$ 50.000.000.000,00" vale "R$ 50 bi"), e data ou número com barra pela grafia. O que vier de fora sai num **aviso à parte** ("Confira antes de enviar…"), junto com a fonte usada; a mensagem em si vai sozinha, pronta para copiar. Mensagem maior que o limite do Telegram sai em partes cortadas **entre blocos**. Nota maior que 150 mil caracteres é cortada, e o aviso diz.
+- **Chaves**: as do **revezamento do modo automático** (`/chavesauto`), uma mensagem em cada chave; a que falhar ou responder vazio passa a vez à seguinte. Sem chave do administrador, o bot avisa e não gera.
+
 **Administração**
 - Acesso por allowlist (`/usuarios`, `/revogar`; entrada por palavra-chave ou aprovação do admin); menu de comandos por escopo (autorizados e admin veem comandos extras)
 - `/revisar_msg` — usuários autorizados corrigem, no privado, uma das últimas 5 mensagens que o bot enviou ao grupo (editado in-place; o admin recebe o antes/depois)
@@ -964,6 +971,7 @@ sispode/
 │   ├── bot-avulsa.test.js  # /avulsa: entrada (link, número), PDF da proposição (Câmara, MPV, Senado recusado), resolução; pauta avulsa não gravada; varredura de órfãs respeita avulsas; PDF sem índice; API do painel usada pelo worker; registro antes de gerar
 │   ├── bot-leis-aprovadas.test.js  # Coletor do bot: filtro por legislatura, crédito a coautores, tolerância a falha
 │   ├── bot-relatorio-votacoes.test.js  # Relatório das nominais: contas (alinhamento, coesão, presença), documento e a pergunta ao admin
+│   ├── bot-zap.test.js     # /zap: fonte (NTA da equipe, NTA da extensão, nota técnica), PDF que dispara sozinho, regras do prompt, formato, conferência dos números, roda de chaves
 │   ├── bot-monitor-situacao.test.js  # Monitor: sessão que a lista dá como "Convocada" é confirmada no detalhe do evento
 │   ├── bot-mp.test.js      # MP: leitura da página real do Planalto (1.404 e 1.382), prazos com recesso, sonda sequencial e o que é "inconclusivo"
 │   ├── bot-mp-docx.test.js # MP: o Word — mesmo corpo que o Concierge, ordem das partes, caixas que quebram entre itens, resposta malformada, pacote .docx
@@ -996,6 +1004,7 @@ sispode/
         ├── autoupdate.js           # /update: baixa e valida os arquivos do main
         ├── leisaprovadas.js        # /leisaprovadas: coleta o relatório de Leis aprovadas (item 3.5)
         ├── relatorio-votacoes.js   # PDF das votações nominais da sessão (resumo Podemos × Governo + relação nominal)
+        ├── zap.js                  # /zap: mensagem de WhatsApp sobre o mérito, da nota salva ou de PDF de nota técnica
         ├── mp.js                   # MP: leitura no Planalto, prazos (com recesso), sonda de MP nova, textos do aviso
         ├── mp-prompt.js            # MP: prompt e esquema da nota (o mesmo texto do bot Concierge)
         ├── mp-nota.js              # MP: redação pela IA (3 provedores), rede para o formato clássico
