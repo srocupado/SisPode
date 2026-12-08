@@ -9177,8 +9177,55 @@ function confirmarModeloParecer(it, { apoioSenado = [] } = {}) {
   });
 }
 
+/** Onde a NTA gerada nesta pauta é gravada (a de outra origem exibida no card, it._chaveParecer, não entra aqui). */
+const chaveParecerDaPauta = it => `${state.pauta.id}__${it.chave}`;
+const PARECER_ANTERIOR_PATH = (ch, carimbo, sub) => `${FIREBASE_URL}/pareceres_anteriores/${encodeURIComponent(ch)}/${encodeURIComponent(carimbo)}${sub ? '/' + sub : ''}.json`;
+
+/**
+ * Antes de gerar: se no lugar em que a NTA gerada será gravada há uma NTA elaborada pela equipe (manual), a
+ * geração a substituiria sem aviso — na nota individual as duas usam a mesma chave (08/12/2026). Pergunta antes.
+ * Devolve null se a pessoa desistiu ou se não deu para conferir; senão { chave, manual }.
+ */
+async function conferirNtaManualAntesDeGerar(it) {
+  const chave = chaveParecerDaPauta(it);
+  let meta;
+  try {
+    const r = await fetch(PARECER_PATH(chave, 'meta'));
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    meta = await r.json();
+  } catch (e) {
+    mostrarToast(`Não consegui conferir se já existe NTA salva para esta proposição (${e.message}). Nada foi gerado; tente de novo.`, 'erro');
+    return null;
+  }
+  if (!(meta && meta.manual)) return { chave, manual: false };
+  const quando = meta.em ? ` em ${formatDataHora(meta.em)}` : '';
+  const seguir = confirm(
+    `Já existe uma NTA elaborada pela equipe para ${it.sigla} ${it.numero}/${it.ano}${quando}${meta.por ? `, por ${meta.por}` : ''}.\n\n`
+    + 'Gerar outra pela IA SUBSTITUI essa NTA neste card. A atual fica guardada em cópia no banco de dados e pode ser recuperada.\n\n'
+    + 'Gerar mesmo assim?');
+  return seguir ? { chave, manual: true } : null;
+}
+
+/** Copia a NTA que está em `chave` para /pareceres_anteriores e confere a cópia. Lança se não conseguir. */
+async function guardarNtaAnterior(chave) {
+  const r = await fetch(PARECER_PATH(chave));
+  if (!r.ok) throw new Error(`leitura: HTTP ${r.status}`);
+  const atual = await r.json();
+  if (!atual) return null;
+  const carimbo = new Date().toISOString().replace(/[.:]/g, '-');
+  const g = await fetch(PARECER_ANTERIOR_PATH(chave, carimbo), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(atual) });
+  if (!g.ok) throw new Error(`cópia: HTTP ${g.status}`);
+  // Lida de volta: só vale como cópia o que o banco devolve.
+  const c = await fetch(PARECER_ANTERIOR_PATH(chave, carimbo, 'meta'));
+  const metaCopia = c.ok ? await c.json() : null;
+  if (!(metaCopia && metaCopia.em)) throw new Error('a cópia não foi confirmada pelo banco');
+  return carimbo;
+}
+
 async function gerarParecerEspecialista(it) {
   const cfg = state.config || {};
+  const destino = await conferirNtaManualAntesDeGerar(it);
+  if (!destino) return;
   // --- documentos de apoio: do Senado e das consultorias de orçamento ---------
   // A Câmara registra só o que recebeu (o autógrafo) e o que produziu; pareceres, primeira versão do relatório,
   // texto inicial e emendas aprovadas estão no Senado (senado-materia.js). As notas das consultorias de orçamento
@@ -9205,6 +9252,11 @@ async function gerarParecerEspecialista(it) {
   const esc = await confirmarModeloParecer(it, { apoioSenado });
   if (!esc) return;
   const pid = esc.pid;
+  // A cópia da NTA manual é feita agora, antes de gastar a geração: sem cópia, não se gera por cima.
+  if (destino.manual) {
+    try { await guardarNtaAnterior(destino.chave); }
+    catch (e) { mostrarToast(`Não consegui guardar a cópia da NTA elaborada pela equipe (${e.message}). Nada foi gerado, e a NTA atual segue como está.`, 'erro'); return; }
+  }
 
   const card = document.querySelector(`.an-card[data-chave="${it.chave}"]`);
   const btn = card?.querySelector('[data-role=btn-parecer]');
@@ -9308,7 +9360,8 @@ async function gerarParecerEspecialista(it) {
     let salvoNoFirebase = true, erroSalvar = '';
     try {
       delete it._chaveParecer;   // NTA nova é desta pauta: a das notas individuais, se era a exibida, fica como está
-      const r = await fetch(PARECER_PATH(chaveParecer(it)), {
+      // A chave é a conferida antes de gerar (destino.chave): a mesma em que se perguntou sobre a NTA manual.
+      const r = await fetch(PARECER_PATH(destino.chave), {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -9354,13 +9407,36 @@ async function gerarParecerEspecialista(it) {
  * identidade da NTA e os números do índice. Abre e imprime pelo próprio Chromium, sem o Paged.js (o @page do
  * documento numera as páginas). Não há relatório de conferência: a conferência é da NTA gerada por IA.
  */
+/**
+ * O documento da NTA manual vem do Firebase e é escrito numa janela da extensão: sai dele tudo o que não é
+ * texto, tabela, imagem embutida e estilo. A política de segurança da extensão já barra script e atributo de
+ * evento, mas não barrava redirecionamento (<meta http-equiv="refresh">), formulário nem página embutida
+ * (teste de 08/12/2026, na extensão carregada no Chromium). Link para fora abre em outra aba.
+ */
+const NTA_MANUAL_TAGS_FORA = 'script,iframe,frame,frameset,object,embed,applet,portal,form,input,button,textarea,select,option,base,link,meta[http-equiv],noscript,template,audio,video,source,track,dialog';
+function limparHtmlNtaManual(html) {
+  const doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
+  doc.querySelectorAll(NTA_MANUAL_TAGS_FORA).forEach(el => el.remove());
+  for (const el of doc.querySelectorAll('*')) {
+    for (const at of [...el.attributes]) {
+      const nome = at.name.toLowerCase(), valor = at.value.replace(/[\u0000-\u0020]/g, '').toLowerCase();
+      const endereco = ['href', 'src', 'xlink:href', 'action', 'formaction', 'background', 'poster'].includes(nome);
+      if (nome.startsWith('on') || nome === 'srcdoc' || nome === 'formaction' || nome === 'action'
+        || (endereco && /^(javascript|vbscript|data:(?!image\/(png|jpe?g|gif|webp);))/.test(valor))) el.removeAttribute(at.name);
+    }
+    if (el.tagName === 'A' && /^https?:/i.test(el.getAttribute('href') || '')) { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener noreferrer'); }
+  }
+  return '<!doctype html>\n' + doc.documentElement.outerHTML;
+}
+
 function abrirParecerManual(p, documento = 'parecer') {
   if (documento === 'conferencia') { mostrarToast('Esta NTA foi elaborada manualmente pela equipe e não tem relatório de conferência.', 'aviso'); return; }
   if (!p.html) { mostrarToast('A NTA salva está sem o documento.', 'erro'); return; }
+  const html = limparHtmlNtaManual(p.html);
   const w = window.open('', '_blank', 'width=900,height=760');
   if (!w) { mostrarToast('Permita pop-ups para abrir a NTA.', 'aviso'); return; }
   w.document.open();
-  w.document.write(p.html);
+  w.document.write(html);
   w.document.close();
   let impresso = false;
   const imprimir = () => { if (impresso || w.closed) return; impresso = true; try { w.focus(); w.print(); } catch (_) {} };
