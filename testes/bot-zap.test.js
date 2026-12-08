@@ -87,6 +87,11 @@ ok(JSON.stringify(Z.numerosFora(inventada, NOTA).sort()) === JSON.stringify(['12
 ok(Z.numerosFora('• Faturamento acima de R$ 50 bi; 1.234 municípios; 28 deputados; 2 turnos', NOTA).length === 0,
   '"R$ 50.000.000.000,00" na nota vale "R$ 50 bi" na mensagem; milhar com ponto confere; inteiro de um algarismo não é conferido');
 ok(JSON.stringify(Z.numerosFora('• Corte de 35% e R$ 57,6 bi', NOTA)) === JSON.stringify(['35', '57,6']), 'percentual trocado e valor arredondado diferente são apontados');
+const NOTA2 = 'Altera a Lei nº 11.445, de 2007. O relator apresentou parecer em 05 de julho de 2023 e outro em 16 de setembro de 2025, com o apensado nº 4.983/2023. Assegura um mínimo mensal de dez metros cúbicos, notificação prévia de 30 dias e prazo de trinta e cinco dias.';
+ok(Z.numerosFora('• Lei nº 11.445/2007 · parecer em 05/07/2023 e em 16/09/2025 · PL 4983/2023 · mínimo de 10 m³ · aviso 30 dias antes · prazo de 35 dias', NOTA2).length === 0,
+  'o que a nota escreve por extenso vale em algarismos: "dez metros cúbicos" → 10 m³, "05 de julho de 2023" → 05/07/2023, "Lei nº 11.445, de 2007" → 11.445/2007, "nº 4.983/2023" → PL 4983/2023');
+ok(JSON.stringify(Z.numerosFora('• parecer em 06/07/2023 · Lei nº 11.445/2009 · mínimo de 15 m³ · PL 4984/2023', NOTA2)) === JSON.stringify(['06/07/2023', '11.445/2009', '15', '4984/2023']),
+  '…e data, ano de lei, volume ou número de projeto diferentes dos da nota continuam apontados');
 ok(Z.canonico('1.234,50') === '1234.5' && Z.canonico('17,30') === '17.3' && Z.canonico('2027') === '2027', 'os números são comparados pelo valor, não pela grafia');
 
 console.log('== 6. chaves do modo automático, em rodízio ==');
@@ -120,9 +125,9 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
   ok(!/outra proposição/.test(f1.texto), 'o PL 155/2026 não é confundido com o PL 6155/2026');
   const f2 = await Z.fonteDaProposicao('PL-6155-2026', dep({ '07-12-2026__PL-6155-2026': antiga }));
   ok(f2 && /NTA da extensão, mais antiga/.test(f2.texto) && /gerada na extensão, 01\/12\/2026/.test(f2.origem), 'NTA gerada na extensão também serve de fonte');
-  const nt = { markdown: '## Resumo\n' + 'Nota técnica do item. [[justify]] '.repeat(20), geradoEm: '2026-12-05T12:00:00Z' };
+  const nt = { markdown: '## Resumo\n[[ACOLHIMENTO:ACOLHIDO 4407/2026]] ' + 'Nota técnica do item. [[justify]] '.repeat(20), geradoEm: '2026-12-05T12:00:00Z' };
   const f3 = await Z.fonteDaProposicao('PL-1922-2022', dep(banco, nt));
-  ok(f3 && /Nota técnica do item/.test(f3.texto) && !/\[\[justify\]\]/.test(f3.texto) && /nota técnica salva no SisPode \(05\/12\/2026\)/.test(f3.origem), 'sem NTA: vale a nota técnica do item, sem os marcadores do editor');
+  ok(f3 && /Nota técnica do item/.test(f3.texto) && !/\[\[/.test(f3.texto) && /nota técnica salva no SisPode \(05\/12\/2026\)/.test(f3.origem), 'sem NTA: vale a nota técnica do item, sem os marcadores do editor');
   ok((await Z.fonteDaProposicao('PL-9-2026', dep(banco))) === null, 'sem NTA e sem nota técnica: não há fonte (o bot avisa e aponta o /analisar e o /avulsa)');
   const semLista = { fbQuery: async () => { throw new Error('fora'); }, fbGet: async () => null, analise: async () => nt };
   ok(/Nota técnica do item/.test((await Z.fonteDaProposicao('PL-1-2026', semLista)).texto), 'lista de NTAs indisponível não impede o uso da nota técnica');
@@ -135,6 +140,8 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
     'mensagem fiel: sai limpa, numa parte, sem aviso');
   const rx = await Z.mensagemDeMerito({ rotulo: 'PEC 26/2026', texto: NOTA }, { chaves, chamar: async () => inventada });
   ok(rx.fora.length === 3 && /Confira antes de enviar: estes números não estão na nota: /.test(Z.textoAvisos(rx)) && /91,7/.test(Z.textoAvisos(rx)), 'número de fora da nota: a mensagem sai acompanhada do aviso com a lista');
+  const rr = await Z.mensagemDeMerito({ rotulo: 'PL 1922/2022', texto: 'Nota do item, que não repete o próprio número. Tarifa limitada a 5% da renda e aviso de 30 dias.' }, { chaves, chamar: async () => '📌 *PL 1922/2022 — Saneamento*\n• Aviso de 30 dias' });
+  ok(rr.fora.length === 0, 'o número da própria matéria (que vem do comando, não do texto da nota) não é apontado como de fora');
   const r1n = await Z.mensagemDeMerito({ rotulo: 'x', texto: NOTA }, { chaves, chamar: async () => MSG + '\n• Prazo de 999 dias' });
   ok(/este número não está na nota: 999\./.test(Z.textoAvisos(r1n)), 'um número só: aviso no singular');
   const rl = await Z.mensagemDeMerito({ rotulo: 'x', texto: NOTA + longa }, { chaves, chamar: async () => MSG });

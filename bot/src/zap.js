@@ -177,22 +177,57 @@ function canonico(tok) {
   const n = Number(t);
   return Number.isFinite(n) ? String(n) : tok;
 }
+// A nota escreve por extenso o que a mensagem costuma trazer em algarismos: "dez metros cúbicos" → "10 m³",
+// "05 de julho de 2023" → "05/07/2023". Os dois casos contam como presentes na nota.
+const UNID = { um: 1, uma: 1, dois: 2, duas: 2, 'três': 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
+const EXT = { ...UNID, dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19,
+  vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80, noventa: 90, cem: 100, cento: 100, duzentos: 200, trezentos: 300,
+  quatrocentos: 400, quinhentos: 500, seiscentos: 600, setecentos: 700, oitocentos: 800, novecentos: 900, mil: 1000 };
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+function porExtenso(fonte) {
+  const t = String(fonte || '').toLowerCase(), v = new Set();
+  for (const m of t.matchAll(/(?<![\p{L}])([\p{L}]+)(?:\s+e\s+([\p{L}]+))?(?![\p{L}])/gu)) {
+    if (!(m[1] in EXT)) continue;
+    v.add(String(EXT[m[1]]));
+    if (m[2] && EXT[m[1]] >= 20 && EXT[m[1]] < 100 && m[2] in UNID) v.add(String(EXT[m[1]] + UNID[m[2]]));
+  }
+  return v;
+}
+function datasPorExtenso(fonte) {
+  const d = new Set();
+  for (const m of String(fonte || '').toLowerCase().matchAll(new RegExp(`(\\d{1,2})º?\\s+de\\s+(${MESES.join('|')})(?:\\s+de\\s+(\\d{4}))?`, 'g'))) {
+    const dia = +m[1], mes = MESES.indexOf(m[2]) + 1;
+    d.add(`${dia}/${mes}`);
+    if (m[3]) d.add(`${dia}/${mes}/${m[3]}`);
+  }
+  return d;
+}
+const semMilhar = t => String(t).replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1');
 /**
- * Números da mensagem que NÃO estão na nota. Número com barra (data, "PL 6155/2026") vale se aparece assim na
- * nota; os demais, pelo valor ("13" casa com "13,0"). Inteiro de um algarismo não é conferido (enumeração).
+ * Números da mensagem que NÃO estão na nota. Os simples, pelo valor ("13" casa com "13,0" e com "treze"). Os
+ * com barra: a data vale escrita assim ou por extenso na nota; o número de norma ou de proposição ("11.445/2007",
+ * "PL 4983/2023") vale quando o número e o ano estão na nota. Inteiro de um algarismo não é conferido.
  */
 function numerosFora(mensagem, fonte) {
-  const F = String(fonte || '');
-  const valores = new Set((F.match(RE_NUM) || []).filter(t => !t.includes('/')).map(canonico));
+  const F = String(fonte || ''), Fs = semMilhar(F);
+  const valores = new Set((F.match(RE_NUM) || []).flatMap(t => (t.includes('/') ? t.split('/') : [t])).map(canonico));
   // valor por extenso em algarismos ("R$ 50.000.000.000,00") também vale abreviado: 50 (bi), 50.000 (mi)
   for (const v of [...valores]) {
     const n = Number(v);
     if (!(n >= 1000)) continue;
     for (const d of [1e3, 1e6, 1e9, 1e12]) { const q = n / d; if (q >= 1 && Number.isInteger(q * 100)) valores.add(String(q)); }
   }
+  for (const v of porExtenso(F)) valores.add(v);
+  const datas = datasPorExtenso(F);
   const fora = [];
   for (const tok of new Set(String(mensagem || '').match(RE_NUM) || [])) {
-    if (tok.includes('/')) { if (!F.includes(tok)) fora.push(tok); continue; }
+    if (tok.includes('/')) {
+      const partes = tok.split('/');
+      const comoData = partes.map((x, k) => (k < 2 ? String(+x) : x)).join('/');
+      const normaOuProposicao = partes.length === 2 && /^\d{4}$/.test(partes[1]) && partes.every(x => valores.has(canonico(x)));
+      if (!(Fs.includes(semMilhar(tok)) || datas.has(comoData) || normaOuProposicao)) fora.push(tok);
+      continue;
+    }
     if (/^\d$/.test(tok)) continue;
     if (!valores.has(canonico(tok))) fora.push(tok);
   }
@@ -247,7 +282,7 @@ async function fonteDaProposicao(chave, dep = {}) {
     return { texto: textoNta, origem: `NTA salva no SisPode (${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${dataDe(melhor) ? `, ${diaBR(dataDe(melhor))}` : ''})` };
   }
   const a = await analise(chave);
-  const md = a ? String(a.markdown || htmlParaTexto(a.html) || '').replace(/\[\[[^\]]{0,12}\]\]/g, '').trim() : '';
+  const md = a ? String(a.markdown || htmlParaTexto(a.html) || '').replace(/\[\[[^\]\n]{0,60}\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim() : '';   // sem os marcadores do editor ([[justify]], [[ACOLHIMENTO:…]])
   if (md.length > 200) {
     const quando = Date.parse(a.editadoEm || a.geradoEm || '') || 0;
     return { texto: md, origem: `nota técnica salva no SisPode${quando ? ` (${diaBR(quando)})` : ''}` };
@@ -265,7 +300,8 @@ async function mensagemDeMerito({ rotulo, texto }, cfg) {
   const fonte = String(texto || '');
   const r = await gerarComRoda(montarPrompt({ rotulo, texto: fonte }), cfg.chaves, cfg.chamar);
   const mensagem = limparMensagem(r.texto);
-  return { mensagem, partes: fatiarPorBlocos(mensagem), fora: numerosFora(mensagem, fonte), dono: r.dono, tentativas: r.tentativas, cortada: fonte.length > MAX_FONTE };
+  // o número da própria matéria vem do rótulo (a nota técnica do item nem sempre o repete no texto)
+  return { mensagem, partes: fatiarPorBlocos(mensagem), fora: numerosFora(mensagem, `${rotulo || ''}\n${fonte}`), dono: r.dono, tentativas: r.tentativas, cortada: fonte.length > MAX_FONTE };
 }
 
 /** O aviso que acompanha a mensagem quando há o que conferir (vazio = nada a avisar). */
