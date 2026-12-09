@@ -95,6 +95,45 @@ const cfg = {
   ok(erro && env.length === 2, 'sem ler o registro, não envia (evita mensagem em dobro)');
   ok(gatilho.length === 1, 'e o modo automático é chamado uma vez por sessão');
 
+  console.log('\n== pauta publicada com a sessão já em andamento (caso de 08/12/2026) ==');
+  // A sessão de 08/12 foi anunciada sem pauta, abriu às 14h42 e a Ordem do Dia saiu às 16h59: o vigia só olhava
+  // sessão por começar. Agora a anunciada sem pauta segue vigiada depois da hora marcada, até encerrar.
+  const s = (situacao, hora = '13:55', data = '2026-12-08') => ({ id: 1, data, hora, situacao });
+  ok(C.ehEmCurso(s('Em andamento'), '2026-12-08T16:59') && C.ehEmCurso(s('Em Andamento', ''), '2026-12-08T16:59'), 'sessão aberta (portal ou API): em curso');
+  ok(C.ehEmCurso(s('Convocada'), '2026-12-08T14:10') && !C.ehEmCurso(s('Convocada'), '2026-12-08T13:00'), 'convocada cuja hora já passou e ainda não abriu: em curso; antes da hora, não (essa é a convocação comum)');
+  ok(!['Encerrada', 'Cancelada', 'Desconvocada', 'Não realizada'].some(x => C.ehEmCurso(s(x), '2026-12-08T16:59')), 'encerrada, cancelada, desconvocada ou não realizada: fora');
+  ok(!C.ehEmCurso(s('Em andamento', '13:55', '2026-12-07'), '2026-12-08T16:59') && !C.ehEmCurso(s('Convocada', '13:55', '2026-12-09'), '2026-12-08T16:59'), 'só a sessão de hoje');
+  ok(C.montarPublicada({ data: '2026-12-08', hora: '13:55', nome: 'Sessão Deliberativa Extraordinária Semipresencial' }, ['1. PL 1/2026 (teste)', '2. PL 2/2026 (outro)'])
+    === '❗ *PUBLICADA A ORDEM DO DIA – SESSÃO EXTRAORDINÁRIA – TERÇA-FEIRA (08/12)*\n\n🗒️  *Pauta*\n1. PL 1/2026 (teste)\n2. PL 2/2026 (outro)',
+    'o aviso é "PUBLICADA A ORDEM DO DIA", no formato do WhatsApp (negrito com um asterisco), sem a hora da convocação');
+
+  const fb2 = { 83243: { data: '2026-11-10', hora: '13:55', comPauta: false, enviadaEm: '2026-11-09T19:14:06.793Z' } };   // anunciada sem pauta na véspera
+  const env2 = [], gat2 = [];
+  const cfg2 = { ...cfg, agora: () => '2026-11-10T14:30',   // 13h55 já passou: para o vigia antigo, a sessão tinha sumido
+    aoAnunciarComPauta: async ev => { gat2.push(ev.id); },
+    api: { sendMessage: async (chat, texto) => { env2.push({ chat, texto }); return { message_id: env2.length }; } },
+    fbGet: async p => (p === '/bot/convocacoes' ? fb2 : null), fbPatch: async (p, v) => { fb2[p.split('/').pop()] = v; return v; } };
+  pagina = semPauta;
+  m = await C.tickConvocacoes(cfg2);
+  ok(m.length === 0 && env2.length === 0 && fb2[83243].comPauta === false, 'sessão em andamento e a pauta ainda não saiu: nada é enviado, e o vigia segue olhando');
+  pagina = comPauta;   // 16h59: publicada a Ordem do Dia
+  m = await C.tickConvocacoes({ ...cfg2, agora: () => '2026-11-10T16:59' });
+  const t2 = env2[0] && env2[0].texto;
+  ok(m.length === 1 && env2.length === 1 && env2[0].chat === 'GRUPO' && /^❗ \*PUBLICADA A ORDEM DO DIA – SESSÃO EXTRAORDINÁRIA – TERÇA-FEIRA \(10\/11\)\*\n\n🗒️  \*Pauta\*\n1\. /.test(t2 || ''),
+    'a pauta saiu com a sessão em andamento: o grupo recebe "PUBLICADA A ORDEM DO DIA" com os itens');
+  ok(!/CONVOCAÇÃO/.test(t2 || '') && /^5\. PL 5815\/2025 \(/m.test(t2 || ''), '…e não a convocação de novo; os itens vêm numerados, com apelido');
+  ok(!env2.some(e => e.texto === C.AVISO_SEMIPRESENCIAL), 'o aviso do Infoleg não é repetido');
+  await new Promise(r => setTimeout(r, 20));
+  ok(gat2.join() === '83243', 'o modo automático é disparado (importação, notas, PDF, apelidos e itens do Podemos)');
+  ok(fb2[83243].comPauta === true && fb2[83243].pautaComSessaoEmCurso === true, 'o registro passa a "com pauta"');
+  m = await C.tickConvocacoes({ ...cfg2, agora: () => '2026-11-10T17:04' });
+  await new Promise(r => setTimeout(r, 20));
+  ok(m.length === 0 && env2.length === 1 && gat2.length === 1, 'uma vez por sessão: o tick seguinte não repete o aviso nem a rotina');
+  const fb3 = {}, env3 = [];
+  m = await C.tickConvocacoes({ ...cfg2, agora: () => '2026-11-10T16:59', api: { sendMessage: async (c, x) => { env3.push(x); return {}; } },
+    fbGet: async p => (p === '/bot/convocacoes' ? fb3 : null), fbPatch: async (p, v) => { fb3[p.split('/').pop()] = v; return v; } });
+  ok(m.length === 0 && env3.length === 0 && !fb3[83243], 'sessão em andamento que o bot nunca anunciou: sem aviso retroativo');
+
   console.log('\n== formato do WhatsApp ==');
   const md = W.payloadWhatsApp('sendMessage', { chat_id: 1, text: 'Anunciado o *PL 1/2026* — veja [a pauta](https://x.y/p)', parse_mode: 'Markdown' });
   ok(md.text === 'Anunciado o *PL 1/2026* — veja a pauta (https://x.y/p)' && !('parse_mode' in md), 'Markdown do Telegram: texto puro, asteriscos visíveis, link por extenso');
