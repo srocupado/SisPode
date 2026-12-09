@@ -382,13 +382,26 @@ function construirVeto(d) {
 // ============================================================
 //  DETALHE — página oficial de cada veto
 // ============================================================
+/**
+ * O endereço da página do VETO. A pauta da sessão passou a trazer, em cada veto, o link da página de VOTAÇÃO
+ * de um dispositivo — ".../veto/detalhe/18689/1" (pauta 607294, 09/12/2026) —, que não tem a tabela dos
+ * dispositivos, nem a ementa, nem a Mensagem de veto. A página do veto é a mesma sem o último número.
+ */
+function urlDetalheVeto(url) {
+  return String(url || '').replace(/(\/veto\/detalhe\/\d+)\/\d+(?=$|[?#])/, '$1');
+}
+
 async function carregarDetalhe(veto) {
   if (veto.detalheCarregado || veto.carregandoDetalhe) return;
   if (!veto.detalheUrl) throw new Error('Veto sem link de detalhe no relatório.');
+  veto.detalheUrl = urlDetalheVeto(veto.detalheUrl);
   veto.carregandoDetalhe = true;
   try {
     const html = await fetchHtml(veto.detalheUrl);
     const { ementa, dispositivos, razoesPdfUrl } = parseDetalheHtml(html);
+    // Página que não é a do veto (ou que mudou de forma): não marca como carregado — o card ficaria vazio
+    // para sempre e o "Resumir todos" trataria o veto como pendente a cada clique.
+    if (!dispositivos.length && !ementa && !razoesPdfUrl) throw new Error('A página do veto veio sem os dispositivos, a ementa e a Mensagem de veto.');
     // Preserva resumos já existentes ao recarregar os textos.
     const resumosPrev = new Map(veto.dispositivos.map(d => [d.codigo, d.resumo]));
     veto.dispositivos = dispositivos.map(d => ({ ...d, resumo: resumosPrev.get(d.codigo) || '' }));
@@ -2336,7 +2349,7 @@ function parsePautaHtml(html) {
     if (/VETO/i.test(t)) {
       const key = `v${num}-${ano}`; if (vistos.has(key)) return; vistos.add(key);
       vetos.push({ numero: `${num}/${ano}`, num, ano, tipo: /TOTAL/i.test(t) ? 'Total' : 'Parcial',
-        detalheUrl: g.querySelector('a[href*="veto/detalhe"]')?.href || '', assunto: '' });
+        detalheUrl: urlDetalheVeto(g.querySelector('a[href*="veto/detalhe"]')?.href || ''), assunto: '' });
     } else if (/PROJETO DE LEI DO CONGRESSO NACIONAL/i.test(t) || /MEDIDA PROVIS/i.test(t)) {
       const sigla = /MEDIDA PROVIS/i.test(t) ? 'MPV' : 'PLN';
       const key = `${sigla.toLowerCase()}-${num}-${ano}`; if (vistos.has(key)) return; vistos.add(key);
@@ -2503,10 +2516,9 @@ async function importarPauta(url) {
     try { const r = await fetch(`${FIREBASE_URL}/${PAUTAS_PATH}/p_${id}.json`); if (r.ok) anterior = await r.json(); } catch (_) {}
     const antigoDe = (grupo, key) => (anterior && anterior[grupo] ? anterior[grupo][key] : null) || null;
 
-    // A página da pauta não expõe a URL de detalhe do veto (só o link da
-    // matéria, com id que NÃO serve ao /veto/detalhe). O Relatório oficial de
-    // Vetos em Tramitação (PDF) é a fonte autoritativa: casamos por número para
-    // obter o detalheUrl correto (+ cor/qtd/sobrestamento) de cada veto pautado.
+    // O Relatório oficial de Vetos em Tramitação (PDF) é a fonte autoritativa do
+    // detalheUrl (+ cor/qtd/sobrestamento) de cada veto pautado: casamos por número.
+    // O link que a página da pauta traz só vale para o veto que não está no relatório.
     let mapaVivo = new Map();
     try {
       const vivos = await parsePdfVetos(await baixarArrayBuffer(PDF_VETOS_URL));
@@ -2532,7 +2544,7 @@ async function importarPauta(url) {
         : construirVeto({ numero: it.numero, num: it.num, ano: it.ano, materia: '', assunto: it.assunto || '', sobresta: '', data: '', qtdRaw: '', cor: '', detalheUrl: it.detalheUrl });
       if (it.tipo) v.tipo = it.tipo;          // a pauta confirma Total/Parcial
       if (it.assunto) v.assunto = it.assunto;
-      if (it.detalheUrl) v.detalheUrl = it.detalheUrl;   // prefere link explícito, se houver
+      if (it.detalheUrl && !v.detalheUrl) v.detalheUrl = it.detalheUrl;   // o da pauta, só na falta do oficial
       try { await carregarDetalhe(v); } catch (_) {}
       aplicarResumoCompartilhado(v, resumosVivos[v.key]);   // herda o teor já analisado
       // Assunto do card derivado da ementa (a agenda não traz um rótulo curto p/ vetos).
