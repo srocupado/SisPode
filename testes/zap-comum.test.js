@@ -18,7 +18,7 @@ const C = require(path.join(RAIZ, 'zap-comum.js'));
 const fonteComum = ler('zap-comum.js'), AN = ler('analise.js'), HTML = ler('analise.html'), BOT = ler('bot/src/zap.js'), UPD = ler('bot/src/autoupdate.js');
 
 console.log('== 1. um arquivo, dois mundos ==');
-const nomes = ['ASSINATURA', 'MAX_FONTE', 'htmlParaTexto', 'textoDaNta', 'textoDaNotaTecnica', 'carimboDaFonte', 'montarPrompt', 'limparMensagem', 'fatiarPorBlocos', 'numerosFora', 'textoAvisos'];
+const nomes = ['ASSINATURA', 'MAX_FONTE', 'htmlParaTexto', 'textoDaNta', 'textoDaNotaTecnica', 'escolherFonte', 'quandoNta', 'quandoNota', 'carimboDaFonte', 'montarPrompt', 'limparMensagem', 'fatiarPorBlocos', 'numerosFora', 'textoAvisos'];
 ok(nomes.every(n => n in C), 'no Node (bot): module.exports com as regras');
 const caixa = { console }; caixa.globalThis = caixa; vm.createContext(caixa);
 vm.runInContext(fonteComum, caixa);
@@ -59,8 +59,12 @@ ok(!/notas-individuais/.test(cartao) && /Notas Técnicas Individuais \(analise\.
 console.log('== 5. a rotina do botão ==');
 const rot = AN.slice(AN.indexOf('async function fonteZapDoItem'), AN.indexOf('const chaveParecerDaPauta'));
 ok(/const ZAP_PATH = ch => `\$\{FIREBASE_URL\}\/mensagens_zap\/\$\{encodeURIComponent\(ch\)\}\.json`;/.test(AN), 'a mensagem fica num nó à parte (/mensagens_zap/{chave}), lido só no clique');
-ok(/const alvo = `__\$\{it\.chave\}`\.toUpperCase\(\);/.test(rot) && /ZapComum\.textoDaNta\(melhor\)/.test(rot) && rot.indexOf('ZapComum.textoDaNta(melhor)') < rot.indexOf('ZapComum.textoDaNotaTecnica(it.analise)'),
-  'fonte: a NTA da proposição (a da pauta ou a individual, a mais recente); sem ela, a nota técnica do cartão — a mesma escolha do bot');
+ok(/const alvo = `__\$\{it\.chave\}`\.toUpperCase\(\);/.test(rot) && /ZapComum\.escolherFonte\(\{ texto: textoNta, quando: qNta \}, \{ texto: nota, quando: qNota \}\)/.test(rot) && /qNota = ZapComum\.quandoNota\(it\.analise\)/.test(rot)
+  && /C\.escolherFonte\(\{ texto: textoNta, quando: qNta \}, \{ texto: md, quando: qNota \}\)/.test(BOT),
+  'fonte: a MAIS RECENTE entre a NTA da proposição (a da pauta ou a individual) e a nota técnica do cartão — a mesma regra, do arquivo comum, no painel e no bot');
+ok(/nota técnica de \$\{hora\(qNota\)\}, mais recente que a NTA de \$\{hora\(qNta\)\}/.test(rot), 'quando a nota técnica passa à frente da NTA, o aviso de cópia diz isso, com a hora das duas');
+ok(C.quandoNta({ meta: { em: '2026-12-09T11:39:48.323Z' }, geradoEm: '2026-12-01T00:00:00Z' }) === Date.parse('2026-12-09T11:39:48.323Z') && C.quandoNota({ editadoEm: '2026-12-09T22:00:00Z', geradoEm: '2026-12-01T00:00:00Z' }) === Date.parse('2026-12-09T22:00:00Z') && C.quandoNta(null) === 0 && C.quandoNota({}) === 0,
+  'a data da NTA é a da gravação; a da nota técnica, a da última edição (ou da geração)');
 ok(/Esta matéria ainda não tem nota: a mensagem de WhatsApp sai da nota\. Gere a nota antes\./.test(rot), 'sem nota: avisa, não inventa');
 ok(/const mesma = salva\.carimbo === carimbo;/.test(rot) && /if \(salva && salva\.texto && !regerar\)/.test(rot) && rot.indexOf('salva.carimbo === carimbo') < rot.indexOf('await chamarIA('),
   'mensagem guardada da mesma nota: copia sem chamar a IA');

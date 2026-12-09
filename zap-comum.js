@@ -31,35 +31,62 @@
       .replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   }
 
-  // NTA gerada pela extensão: o registro é estruturado (ficha, tese, alterações, direito comparado…), e quem o
-  // transforma em documento é a página. Para a mensagem basta o conteúdo: sai como linhas "campo: valor", sem os
-  // bastidores da geração (chamadas à IA, catálogo, conferência, o inteiro teor da proposição).
-  const NTA_FORA = new Set(['chamadas', 'catalogo', 'conferencia', 'apuracao', 'carimbo', 'texto', 'textoLimpo', 'textoAnalisado', 'validacao',
+  // NTA gerada pela extensão: o registro é estruturado, e quem o transforma em documento é a página
+  // (parecer-html.js e, na versão 5, pe5-html.js). Para a mensagem vai só o CONTEÚDO que o documento mostra ao
+  // leitor, como linhas "campo: valor". Ficam de fora os bastidores da geração:
+  //   · no topo do registro: as chamadas à IA, a leitura e a pesquisa brutas, a coleta, a conferência, o inteiro teor;
+  //   · em qualquer nível: as referências de evidência, os identificadores e os links.
+  // Até 09/12/2026 a lista de exclusão valia em todos os níveis, e "texto" (o inteiro teor, no topo) derrubava também
+  // o "texto" de cada parágrafo da nota; e a leitura e a pesquisa da versão 5 entravam inteiras: a NTA do
+  // PL 4675/2025 dava 260 mil caracteres, acima do que cabe numa chamada, com parte do conteúdo faltando.
+  const NTA_FORA_TOPO = new Set(['chamadas', 'catalogo', 'conferencia', 'apuracao', 'carimbo', 'texto', 'textoLimpo', 'textoAnalisado', 'validacao',
     'processo', 'rubrica', 'duracaoMs', 'meta', 'secoes', 'geradoEm', 'geradoPor', 'truncado', 'refeita', 'temSerie', 'versao', 'html', 'manual',
-    'prompt', 'resposta', 'truncada', 'web', 'leiTentada', 'contraditorio']);
+    'contraditorio', 'leitura', 'pesquisa', 'coleta', 'revisao', 'inventario', 'trechos', 'escolha', 'consumo', 'cambio', 'modelo', 'sigla',
+    'materia', 'ementa', 'doc']);
+  const NTA_FORA_DENTRO = new Set(['ev', 'evidencias', 'evidenciasAcrescidas', 'id', 'iso', 'leiTentada', 'prompt', 'resposta', 'truncada', 'web', 'fonteLei', 'acesso']);
+  const NTA_TEXTO_DE_LEI = new Set(['vigente', 'trecho', 'trechos']);   // transcrição de lei: a mensagem cita o dispositivo, não o texto
   const NTA_ORDEM = ['ficha', 'situacao', 'tese', 'alteracoes', 'dossie', 'comparada', 'posicoes', 'jurisprudencia', 'infralegal', 'lentes', 'ressalvasValidade'];
-  function aplainar(v, nivel = 0, saida = []) {
+  const foraDentro = k => NTA_FORA_DENTRO.has(k) || /url/i.test(k);
+  const encurtar = (t, max = 300) => { const x = String(t).replace(/\s+/g, ' ').trim(); return x.length <= max ? x : x.slice(0, max).replace(/\s+\S*$/, '') + '…'; };
+  function aplainar(v, nivel = 0, saida = [], chave = '') {
     const rec = '  '.repeat(nivel);
     if (v == null || typeof v === 'boolean') return saida;
     if (typeof v !== 'object') { const s = String(v).trim(); if (s) saida.push(rec + s); return saida; }
     if (Array.isArray(v)) {
       for (const x of v) {
         if (x == null || typeof x === 'boolean') continue;
-        if (typeof x !== 'object') { saida.push(`${rec}- ${String(x).trim()}`); continue; }
-        saida.push(`${rec}-`); aplainar(x, nivel + 1, saida);
+        if (typeof x !== 'object') { saida.push(`${rec}- ${NTA_TEXTO_DE_LEI.has(chave) ? encurtar(x) : String(x).trim()}`); continue; }
+        saida.push(`${rec}-`); aplainar(x, nivel + 1, saida, chave);
       }
       return saida;
     }
     for (const [k, x] of Object.entries(v)) {
-      if (NTA_FORA.has(k) || x == null || typeof x === 'boolean' || x === '') continue;
-      if (typeof x !== 'object') saida.push(`${rec}${k}: ${String(x).trim()}`);
-      else { saida.push(`${rec}${k}:`); aplainar(x, nivel + 1, saida); }
+      if (foraDentro(k) || x == null || typeof x === 'boolean' || x === '') continue;
+      if (typeof x !== 'object') saida.push(`${rec}${k}: ${NTA_TEXTO_DE_LEI.has(k) ? encurtar(x) : String(x).trim()}`);
+      else { const antes = saida.length; saida.push(`${rec}${k}:`); aplainar(x, nivel + 1, saida, k); if (saida.length === antes + 1) saida.pop(); }
     }
     return saida;
   }
+  const bloco = (titulo, v) => { const l = aplainar(v, 1); return l.length ? `${titulo}\n${l.join('\n')}` : ''; };
+  const identificacao = p => bloco('IDENTIFICAÇÃO', { materia: typeof p.materia === 'string' ? p.materia : '', 'texto analisado': typeof p.textoAnalisado === 'string' ? p.textoAnalisado : '', ementa: typeof p.ementa === 'string' ? p.ementa : '' });
+
+  /** Versão 5 (pe5-html.js): o documento é `doc`, mais o quadro das alterações, a linha do tempo e o bloco do partido. */
+  function textoDaNtaV5(p) {
+    const D = p.doc || {}, G = p.coleta || {};
+    const ordem = ['abertura', 'materia', 'debate', 'internacional', 'analise', 'caminhos'];
+    const secoes = [...ordem.filter(k => k in D), ...Object.keys(D).filter(k => !ordem.includes(k))];
+    return [identificacao(p),
+      ...secoes.map(k => bloco(k.toUpperCase(), D[k])),
+      bloco('O QUE MUDA NA LEGISLAÇÃO', (p.alteracoes || []).map(a => ({ dispositivo: a.dispositivo, 'o que o texto faz': a.muda, 'o que vale hoje': a.vigente ? encurtar(a.vigente) : a.novo ? 'não existe hoje: dispositivo novo' : '' }))),
+      bloco('TRAMITAÇÃO', (G.marcos || []).map(m => [m.data, m.orgao, m.fato].filter(Boolean).join(' · '))),
+      bloco('O PARTIDO E A MATÉRIA', G.partido),
+    ].filter(Boolean).join('\n\n');
+  }
   function textoDaNtaGerada(p) {
-    const chaves = [...NTA_ORDEM.filter(k => k in (p || {})), ...Object.keys(p || {}).filter(k => !NTA_ORDEM.includes(k) && !NTA_FORA.has(k))];
-    return chaves.map(k => { const l = aplainar(p[k], 1); return l.length ? `${k.toUpperCase()}\n${l.join('\n')}` : ''; }).filter(Boolean).join('\n\n');
+    if (!p || typeof p !== 'object') return '';
+    if (p.doc && typeof p.doc === 'object') return textoDaNtaV5(p);
+    const chaves = [...NTA_ORDEM.filter(k => k in p), ...Object.keys(p).filter(k => !NTA_ORDEM.includes(k) && !NTA_FORA_TOPO.has(k) && !foraDentro(k))];
+    return [identificacao(p), ...chaves.map(k => bloco(k.toUpperCase(), p[k]))].filter(Boolean).join('\n\n');
   }
 
   /** O texto de um registro de /pareceres: a NTA da equipe (html) ou a da extensão (estruturada). */
@@ -73,6 +100,23 @@
     if (!a) return '';
     return String(a.markdown || htmlParaTexto(a.html) || '').replace(/\[\[[^\]\n]{0,60}\]\]/g, '').replace(/[ \t]+\n/g, '\n').trim();
   }
+
+  /**
+   * Qual nota serve de fonte quando a proposição tem as duas: a NTA e a nota técnica do item.
+   * Vale a MAIS RECENTE (09/12/2026, à noite). Até então a NTA valia sempre, por ser a mais completa — e a nota técnica
+   * regerada com o parecer novo do relator (PL 6155/2026, PRLP nº 2) ficava de fora: o botão seguia copiando a
+   * mensagem tirada da NTA anterior ao parecer. Sem data em uma das duas, ou em empate, vale a NTA.
+   * nta, nota: { texto, quando (ms) } ou null. → 'nta' | 'nota' | null.
+   */
+  function escolherFonte(nta, nota) {
+    const temNta = !!(nta && String(nta.texto || '').length > 400), temNota = !!(nota && String(nota.texto || '').length > 200);
+    if (!temNta) return temNota ? 'nota' : null;
+    if (!temNota) return 'nta';
+    return nota.quando && nta.quando && nota.quando > nta.quando ? 'nota' : 'nta';
+  }
+  /** Data (ms) de uma NTA de /pareceres e de uma nota técnica de /analises_pauta; 0 quando não há. */
+  const quandoNta = p => Date.parse((p && ((p.meta && p.meta.em) || p.geradoEm)) || '') || 0;
+  const quandoNota = a => Date.parse((a && (a.editadoEm || a.geradoEm)) || '') || 0;
 
   /**
    * Carimbo da fonte: muda quando o texto da nota muda. A mensagem salva guarda o carimbo da nota de que saiu;
@@ -232,7 +276,7 @@
     return L.join('\n');
   }
 
-  const api = { ASSINATURA, MAX_FONTE, TAM_TELEGRAM, htmlParaTexto, textoDaNtaGerada, textoDaNta, textoDaNotaTecnica, carimboDaFonte,
+  const api = { ASSINATURA, MAX_FONTE, TAM_TELEGRAM, htmlParaTexto, textoDaNtaGerada, textoDaNta, textoDaNotaTecnica, escolherFonte, quandoNta, quandoNota, carimboDaFonte,
     montarPrompt, limparMensagem, fatiarPorBlocos, numerosFora, canonico, textoAvisos };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.ZapComum = api;
