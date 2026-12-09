@@ -75,6 +75,23 @@
   }
 
   /**
+   * Qual nota serve de fonte quando a proposição tem as duas: a NTA e a nota técnica do item.
+   * Vale a MAIS RECENTE (09/12/2026, à noite). Até então a NTA valia sempre, por ser a mais completa — e a nota técnica
+   * regerada com o parecer novo do relator (PL 6155/2026, PRLP nº 2) ficava de fora: o botão seguia copiando a
+   * mensagem tirada da NTA anterior ao parecer. Sem data em uma das duas, ou em empate, vale a NTA.
+   * nta, nota: { texto, quando (ms) } ou null. → 'nta' | 'nota' | null.
+   */
+  function escolherFonte(nta, nota) {
+    const temNta = !!(nta && String(nta.texto || '').length > 400), temNota = !!(nota && String(nota.texto || '').length > 200);
+    if (!temNta) return temNota ? 'nota' : null;
+    if (!temNota) return 'nta';
+    return nota.quando && nta.quando && nota.quando > nta.quando ? 'nota' : 'nta';
+  }
+  /** Data (ms) de uma NTA de /pareceres e de uma nota técnica de /analises_pauta; 0 quando não há. */
+  const quandoNta = p => Date.parse((p && ((p.meta && p.meta.em) || p.geradoEm)) || '') || 0;
+  const quandoNota = a => Date.parse((a && (a.editadoEm || a.geradoEm)) || '') || 0;
+
+  /**
    * Carimbo da fonte: muda quando o texto da nota muda. A mensagem salva guarda o carimbo da nota de que saiu;
    * carimbo diferente = a nota foi editada ou regerada depois, e a mensagem guardada já não a representa.
    * (FNV-1a de 32 bits sobre o texto sem diferença de espaços; não é segurança, é só detecção de mudança.)
@@ -232,7 +249,7 @@
     return L.join('\n');
   }
 
-  const api = { ASSINATURA, MAX_FONTE, TAM_TELEGRAM, htmlParaTexto, textoDaNtaGerada, textoDaNta, textoDaNotaTecnica, carimboDaFonte,
+  const api = { ASSINATURA, MAX_FONTE, TAM_TELEGRAM, htmlParaTexto, textoDaNtaGerada, textoDaNta, textoDaNotaTecnica, escolherFonte, quandoNta, quandoNota, carimboDaFonte,
     montarPrompt, limparMensagem, fatiarPorBlocos, numerosFora, canonico, textoAvisos };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else raiz.ZapComum = api;

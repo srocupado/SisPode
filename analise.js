@@ -846,7 +846,7 @@ function renderCard(it) {
         <button class="btn btn-outline btn-sm" data-role="btn-reanalisar" title="Reanalisar aplicando um prompt personalizado da biblioteca">Reanalisar com IA</button>
         <button class="btn btn-outline btn-sm" data-role="btn-verificar-item" style="display:none" title="Reconsulta a tramitação e indica se o texto operativo (parecer/substitutivo/subemenda/emenda do Senado) foi superado por um documento mais recente">Verificar atualização</button>
         <button class="btn btn-outline btn-sm" data-role="btn-perguntar" title="Tirar dúvidas sobre a matéria com o Revisor (IA), com base na nota e nos documentos">💬 Pergunte ao Revisor</button>
-        <button class="btn btn-whatsapp btn-sm" data-role="btn-zap" title="Copia a mensagem de WhatsApp sobre o mérito desta matéria, tirada da nota (a NTA, se houver; senão a nota técnica): blocos por tema, tópicos curtos com os números. Na primeira vez a IA monta a mensagem, na sua chave; depois é só copiar. Se a nota mudar, o sistema pergunta se gera de novo. Shift+clique: gerar de novo.">WhatsApp</button>
+        <button class="btn btn-whatsapp btn-sm" data-role="btn-zap" title="Copia a mensagem de WhatsApp sobre o mérito desta matéria, tirada da nota mais recente (a NTA ou a nota técnica): blocos por tema, tópicos curtos com os números. Na primeira vez a IA monta a mensagem, na sua chave; depois é só copiar. Se a nota mudar, o sistema pergunta se gera de novo. Shift+clique: gerar de novo.">WhatsApp</button>
         <button class="btn btn-outline btn-sm" data-role="btn-regerar">Regerar</button>
         <button class="btn btn-outline btn-sm" data-role="btn-parecer" style="color:#8fd0ff"
           title="Nota Técnica Analítica (NTA): estudo aprofundado da matéria, por lentes de especialista. Sob demanda: não entra no &quot;Gerar todas&quot;; um diálogo confirma provedor e modelo antes de gerar.">⚖ Nota Técnica Analítica (NTA)</button>
@@ -9214,9 +9214,9 @@ function confirmarModeloParecer(it, { apoioSenado = [] } = {}) {
 // ============================================================
 //  MENSAGEM DE WHATSAPP SOBRE O MÉRITO — botão "WhatsApp" do cartão (09/12/2026)
 // ============================================================
-// O mesmo resumo que o bot monta no /zap, com as mesmas regras (zap-comum.js): sai da nota salva — a NTA da
-// proposição, se houver (a da pauta ou a individual, a mais recente); senão a nota técnica do cartão — e é
-// copiado para a área de transferência, como os demais botões de WhatsApp.
+// O mesmo resumo que o bot monta no /zap, com as mesmas regras (zap-comum.js): sai da nota salva — a mais recente
+// entre a NTA da proposição (a da pauta ou a individual) e a nota técnica do cartão — e é copiado para a área de
+// transferência, como os demais botões de WhatsApp.
 // A mensagem gerada fica guardada em /mensagens_zap/{chave}, com o carimbo da nota de que saiu: o clique seguinte
 // só copia (sem chamar a IA, e todo mundo vê o mesmo texto). Nó à parte, lido só no clique — não pesa a carga da
 // pauta. Nota editada ou regerada depois = carimbo diferente: o sistema pergunta se gera de novo.
@@ -9224,7 +9224,11 @@ function confirmarModeloParecer(it, { apoioSenado = [] } = {}) {
 const ZAP_PATH = ch => `${FIREBASE_URL}/mensagens_zap/${encodeURIComponent(ch)}.json`;
 const rotuloZapDoItem = it => (it.sigla && it.numero ? `${it.sigla} ${it.numero}${it.ano ? '/' + it.ano : ''}` : String(it.titulo || it.apelido || it.chave || '').trim());
 
-/** A nota mais completa da matéria → { texto, tipo: 'nta'|'nota', origem } ou null (a mesma escolha do bot). */
+/**
+ * A nota que serve de fonte → { texto, tipo: 'nta'|'nota', origem } ou null (a mesma escolha do bot).
+ * Entre a NTA da proposição (a da pauta ou a individual, a mais recente) e a nota técnica do cartão, vale a MAIS
+ * RECENTE (ZapComum.escolherFonte): nota técnica regerada com parecer novo passa à frente de NTA anterior a ele.
+ */
 async function fonteZapDoItem(it) {
   let nomes = [];
   try {
@@ -9232,7 +9236,7 @@ async function fonteZapDoItem(it) {
     if (r.ok) nomes = Object.keys((await r.json()) || {});
   } catch (_) {}
   const alvo = `__${it.chave}`.toUpperCase();
-  const quando = p => Date.parse((p && ((p.meta && p.meta.em) || p.geradoEm)) || '') || 0;
+  const quando = ZapComum.quandoNta;
   let melhor = null;
   for (const nome of nomes.filter(n => n.toUpperCase().endsWith(alvo))) {
     let p = null;
@@ -9240,12 +9244,14 @@ async function fonteZapDoItem(it) {
     if (p && (!melhor || quando(p) > quando(melhor))) melhor = p;
   }
   const dia = ms => (ms ? new Date(ms).toLocaleDateString('pt-BR') : '');
-  const textoNta = ZapComum.textoDaNta(melhor);
-  if (textoNta.length > 400) {
-    return { texto: textoNta, tipo: 'nta', origem: `NTA ${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${quando(melhor) ? `, de ${dia(quando(melhor))}` : ''}` };
-  }
-  const nota = ZapComum.textoDaNotaTecnica(it.analise);
-  if (nota.length > 200) return { texto: nota, tipo: 'nota', origem: 'nota técnica' };
+  const textoNta = ZapComum.textoDaNta(melhor), nota = ZapComum.textoDaNotaTecnica(it.analise);
+  const qNta = quando(melhor), qNota = ZapComum.quandoNota(it.analise);
+  const rotuloNta = melhor ? `NTA ${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${qNta ? `, de ${dia(qNta)}` : ''}` : '';
+  const qual = ZapComum.escolherFonte({ texto: textoNta, quando: qNta }, { texto: nota, quando: qNota });
+  if (qual === 'nta') return { texto: textoNta, tipo: 'nta', origem: rotuloNta };
+  // as duas podem ser do mesmo dia: na comparação, a hora vai junto
+  const hora = ms => (ms ? new Date(ms).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+  if (qual === 'nota') return { texto: nota, tipo: 'nota', origem: textoNta.length > 400 ? `nota técnica de ${hora(qNota)}, mais recente que a NTA de ${hora(qNta)}` : 'nota técnica' };
   return null;
 }
 

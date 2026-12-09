@@ -99,10 +99,12 @@ const dataDe = p => Date.parse((p && ((p.meta && p.meta.em) || p.geradoEm)) || '
 const diaBR = ms => (ms ? new Date(ms).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '');
 
 /**
- * A nota mais completa da proposição: NTA (/pareceres, a mais recente entre a da pauta e a individual) e, sem
- * ela, a nota técnica do item. → { texto, origem } ou null. dep: { fbGet, fbQuery, analise } (para o teste).
+ * A nota que serve de fonte: entre a NTA (/pareceres, a mais recente entre a da pauta e a individual) e a nota
+ * técnica do item, vale a MAIS RECENTE — a mesma escolha do botão do painel (escolherFonte, em zap-comum.js).
+ * → { texto, tipo, origem } ou null. dep: { fbGet, fbQuery, analise } (para o teste).
  */
 async function fonteDaProposicao(chave, dep = {}) {
+  const C = comum();
   const ler = dep.fbGet || fbGet, consultar = dep.fbQuery || fbQuery, analise = dep.analise || carregarAnaliseMaisRecente;
   let nomes = [];
   try { nomes = Object.keys((await consultar('/pareceres', '?shallow=true')) || {}); } catch (_) {}
@@ -113,16 +115,15 @@ async function fonteDaProposicao(chave, dep = {}) {
     try { p = await ler(`/pareceres/${encodeURIComponent(nome)}`); } catch (_) {}
     if (p && (!melhor || dataDe(p) > dataDe(melhor))) melhor = p;
   }
-  const textoNta = comum().textoDaNta(melhor);
-  if (textoNta.length > 400) {
-    return { texto: textoNta, tipo: 'nta', origem: `NTA salva no SisPode (${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${dataDe(melhor) ? `, ${diaBR(dataDe(melhor))}` : ''})` };
-  }
   const a = await analise(chave);
-  const md = comum().textoDaNotaTecnica(a);
-  if (md.length > 200) {
-    const quando = Date.parse(a.editadoEm || a.geradoEm || '') || 0;
-    return { texto: md, tipo: 'nota', origem: `nota técnica salva no SisPode${quando ? ` (${diaBR(quando)})` : ''}` };
-  }
+  const textoNta = C.textoDaNta(melhor), md = C.textoDaNotaTecnica(a);
+  const qNta = C.quandoNta(melhor), qNota = C.quandoNota(a);
+  const rotuloNta = melhor ? `NTA salva no SisPode (${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${qNta ? `, ${diaBR(qNta)}` : ''})` : '';
+  const qual = C.escolherFonte({ texto: textoNta, quando: qNta }, { texto: md, quando: qNota });
+  if (qual === 'nta') return { texto: textoNta, tipo: 'nta', origem: rotuloNta };
+  // as duas podem ser do mesmo dia: na comparação, a hora vai junto
+  const hora = ms => new Date(ms).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (qual === 'nota') return { texto: md, tipo: 'nota', origem: textoNta.length > 400 ? `nota técnica salva no SisPode (${hora(qNota)}), mais recente que a NTA (${hora(qNta)})` : `nota técnica salva no SisPode${qNota ? ` (${diaBR(qNota)})` : ''}` };
   return null;
 }
 

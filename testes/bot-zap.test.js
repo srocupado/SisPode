@@ -129,6 +129,21 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
   const f3 = await Z.fonteDaProposicao('PL-1922-2022', dep(banco, nt));
   ok(f3 && /Nota técnica do item/.test(f3.texto) && !/\[\[/.test(f3.texto) && /nota técnica salva no SisPode \(05\/12\/2026\)/.test(f3.origem), 'sem NTA: vale a nota técnica do item, sem os marcadores do editor');
   ok((await Z.fonteDaProposicao('PL-9-2026', dep(banco))) === null, 'sem NTA e sem nota técnica: não há fonte (o bot avisa e aponta o /analisar e o /avulsa)');
+  // 09/12/2026: a nota técnica do PL 6155/2026 foi regerada com o parecer do relator (PRLP nº 2), e a mensagem seguia
+  // saindo da NTA, anterior ao parecer. Entre as duas, vale a mais recente.
+  const ntDepois = { markdown: '## Pareceres\n' + 'Nota técnica regerada com o PRLP nº 2. '.repeat(20), geradoEm: '2026-12-09T21:15:39.517Z' };
+  const f4 = await Z.fonteDaProposicao('PL-6155-2026', dep(banco, ntDepois));
+  ok(f4 && f4.tipo === 'nota' && /regerada com o PRLP nº 2/.test(f4.texto) && /nota técnica salva no SisPode \(09\/12, 18:15\), mais recente que a NTA \(08\/12, 12:00\)/.test(f4.origem),
+    'NTA e nota técnica na mesma proposição: vale a MAIS RECENTE — a nota regerada com o parecer novo passa à frente da NTA anterior, e a origem diz isso, com a hora');
+  const ntAntes = { markdown: ntDepois.markdown, geradoEm: '2026-12-07T10:00:00.000Z' };
+  const f5 = await Z.fonteDaProposicao('PL-6155-2026', dep(banco, ntAntes));
+  ok(f5 && f5.tipo === 'nta' && /NTA da equipe sobre o PL 6155/.test(f5.texto), 'NTA mais nova que a nota técnica: vale a NTA');
+  const f6 = await Z.fonteDaProposicao('PL-6155-2026', dep(banco, { markdown: ntDepois.markdown, editadoEm: '2026-12-09T22:00:00.000Z', geradoEm: '2026-12-01T10:00:00.000Z' }));
+  ok(f6 && f6.tipo === 'nota', 'nota técnica EDITADA depois da NTA também passa à frente (conta a data da edição)');
+  ok(Z.escolherFonte({ texto: 'x'.repeat(500), quando: 5 }, { texto: 'y'.repeat(300), quando: 0 }) === 'nta' && Z.escolherFonte({ texto: 'x'.repeat(500), quando: 0 }, { texto: 'y'.repeat(300), quando: 9 }) === 'nta'
+    && Z.escolherFonte({ texto: 'x'.repeat(500), quando: 7 }, { texto: 'y'.repeat(300), quando: 7 }) === 'nta', 'sem data em uma das duas, ou em empate: vale a NTA');
+  ok(Z.escolherFonte({ texto: '', quando: 9 }, { texto: 'y'.repeat(300), quando: 1 }) === 'nota' && Z.escolherFonte({ texto: 'x'.repeat(500), quando: 1 }, { texto: 'curta', quando: 9 }) === 'nta' && Z.escolherFonte(null, null) === null,
+    'só uma das duas existe: vale a que existe; nenhuma: sem fonte');
   const semLista = { fbQuery: async () => { throw new Error('fora'); }, fbGet: async () => null, analise: async () => nt };
   ok(/Nota técnica do item/.test((await Z.fonteDaProposicao('PL-1-2026', semLista)).texto), 'lista de NTAs indisponível não impede o uso da nota técnica');
 
