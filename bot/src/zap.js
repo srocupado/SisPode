@@ -19,7 +19,7 @@
 // na raiz do repositório, porque a extensão usa as mesmas no botão "WhatsApp" do cartão da matéria (09/12/2026).
 // Aqui fica o que é só do bot: qual PDF dispara, o pedido em texto livre, as chaves em rodízio e a busca da nota.
 
-const { fbGet, fbQuery } = require('./firebase');
+const { fbGet, fbQuery, fbPut } = require('./firebase');
 const { chamarIAtexto } = require('./ia');
 const { carregarAnaliseMaisRecente, extrairRefProposicao } = require('./perguntar');
 
@@ -86,7 +86,7 @@ async function gerarComRoda(prompt, chaves, chamar = chamarIAtexto) {
     const c = chaves[(inicio + k) % chaves.length];
     try {
       const texto = await chamar({ provedor: c.provedor, apiKey: c.apiKey, modelo: c.modelo, prompt, maxTokens: 6000 });
-      if (texto && texto.trim()) return { texto, dono: c.dono, tentativas: k + 1 };
+      if (texto && texto.trim()) return { texto, dono: c.dono, modelo: c.modelo || '', tentativas: k + 1 };
       erros.push(`${c.dono}: resposta vazia`);
     } catch (e) { erros.push(`${c.dono}: ${e.message}`); }
   }
@@ -115,13 +115,13 @@ async function fonteDaProposicao(chave, dep = {}) {
   }
   const textoNta = comum().textoDaNta(melhor);
   if (textoNta.length > 400) {
-    return { texto: textoNta, origem: `NTA salva no SisPode (${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${dataDe(melhor) ? `, ${diaBR(dataDe(melhor))}` : ''})` };
+    return { texto: textoNta, tipo: 'nta', origem: `NTA salva no SisPode (${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${dataDe(melhor) ? `, ${diaBR(dataDe(melhor))}` : ''})` };
   }
   const a = await analise(chave);
   const md = comum().textoDaNotaTecnica(a);
   if (md.length > 200) {
     const quando = Date.parse(a.editadoEm || a.geradoEm || '') || 0;
-    return { texto: md, origem: `nota técnica salva no SisPode${quando ? ` (${diaBR(quando)})` : ''}` };
+    return { texto: md, tipo: 'nota', origem: `nota técnica salva no SisPode${quando ? ` (${diaBR(quando)})` : ''}` };
   }
   return null;
 }
@@ -138,10 +138,44 @@ async function mensagemDeMerito({ rotulo, texto }, cfg) {
   const r = await gerarComRoda(C.montarPrompt({ rotulo, texto: fonte }), cfg.chaves, cfg.chamar);
   const mensagem = C.limparMensagem(r.texto);
   // o número da própria matéria vem do rótulo (a nota técnica do item nem sempre o repete no texto)
-  return { mensagem, partes: C.fatiarPorBlocos(mensagem), fora: C.numerosFora(mensagem, `${rotulo || ''}\n${fonte}`), dono: r.dono, tentativas: r.tentativas, cortada: fonte.length > C.MAX_FONTE };
+  return { mensagem, partes: C.fatiarPorBlocos(mensagem), fora: C.numerosFora(mensagem, `${rotulo || ''}\n${fonte}`), dono: r.dono, modelo: r.modelo || '', tentativas: r.tentativas, cortada: fonte.length > C.MAX_FONTE };
+}
+
+// ---------- A mensagem guardada (/mensagens_zap) ----------
+// O botão "WhatsApp" do cartão, na extensão, guarda a mensagem que gerou em /mensagens_zap/{chave}, com o carimbo
+// da nota de que saiu. O /zap aproveita (09/12/2026): se há mensagem guardada da MESMA nota, manda essa — sem
+// chamar a IA, e o grupo recebe o mesmo texto que o analista copiou no painel. Carimbo diferente = a nota mudou
+// depois: gera de novo e guarda a nova no lugar. Quando é o bot que gera, ele também guarda, e o botão do painel
+// passa a copiar essa. Só para proposição; mensagem tirada de PDF não é guardada (não há chave de proposição).
+const CAMINHO_MSG = chave => `/mensagens_zap/${encodeURIComponent(chave)}`;
+
+/**
+ * A mensagem de uma proposição: a guardada, se é da nota atual; senão gera (e guarda).
+ * fonte: { texto, tipo, origem } (fonteDaProposicao). → o mesmo que mensagemDeMerito, mais
+ * `guardada` ({ em, por } quando veio do banco; null quando foi gerada agora) e `naoGuardou` (motivo, se a gravação falhou).
+ * cfg: { chaves, chamar?, fbGet?, fbPut? }. `regerar`: ignora a guardada.
+ */
+async function mensagemDaProposicao({ chave, rotulo, fonte, regerar = false, por = '' }, cfg = {}) {
+  const C = comum();
+  const ler = cfg.fbGet || fbGet, gravar = cfg.fbPut || fbPut;
+  const carimbo = C.carimboDaFonte(fonte.texto);
+  if (!regerar) {
+    let salva = null;
+    try { salva = await ler(CAMINHO_MSG(chave)); } catch (_) {}   // sem ler o banco, gera: melhor que não responder
+    if (salva && salva.texto && salva.carimbo === carimbo) {
+      return { mensagem: salva.texto, partes: C.fatiarPorBlocos(salva.texto), fora: salva.fora || [], cortada: !!salva.cortada,
+        guardada: { em: salva.geradoEm || '', por: salva.geradoPor || '' }, naoGuardou: '' };
+    }
+  }
+  const r = await mensagemDeMerito({ rotulo, texto: fonte.texto }, cfg);
+  const registro = { texto: r.mensagem, carimbo, fonte: fonte.tipo || 'nota', origem: fonte.origem || '', geradoEm: new Date().toISOString(),
+    geradoPor: por ? `${por} (bot)` : 'bot', modelo: r.modelo || '', ...(r.fora.length ? { fora: r.fora } : {}), ...(r.cortada ? { cortada: true } : {}) };
+  let naoGuardou = '';
+  try { await gravar(CAMINHO_MSG(chave), registro); } catch (e) { naoGuardou = e.message || 'falha na gravação'; }
+  return { ...r, guardada: null, naoGuardou };
 }
 
 module.exports = {
   ...(_comum || {}),
-  ehNotaDaCasa, textoLegivel, gerarComRoda, reiniciarRoda, fonteDaProposicao, pedidoDeZap, mensagemDeMerito,
+  ehNotaDaCasa, textoLegivel, gerarComRoda, reiniciarRoda, fonteDaProposicao, pedidoDeZap, mensagemDeMerito, mensagemDaProposicao,
 };
