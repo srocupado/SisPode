@@ -846,6 +846,7 @@ function renderCard(it) {
         <button class="btn btn-outline btn-sm" data-role="btn-reanalisar" title="Reanalisar aplicando um prompt personalizado da biblioteca">Reanalisar com IA</button>
         <button class="btn btn-outline btn-sm" data-role="btn-verificar-item" style="display:none" title="Reconsulta a tramitação e indica se o texto operativo (parecer/substitutivo/subemenda/emenda do Senado) foi superado por um documento mais recente">Verificar atualização</button>
         <button class="btn btn-outline btn-sm" data-role="btn-perguntar" title="Tirar dúvidas sobre a matéria com o Revisor (IA), com base na nota e nos documentos">💬 Pergunte ao Revisor</button>
+        <button class="btn btn-whatsapp btn-sm" data-role="btn-zap" title="Copia a mensagem de WhatsApp sobre o mérito desta matéria, tirada da nota (a NTA, se houver; senão a nota técnica): blocos por tema, tópicos curtos com os números. Na primeira vez a IA monta a mensagem, na sua chave; depois é só copiar. Se a nota mudar, o sistema pergunta se gera de novo. Shift+clique: gerar de novo.">WhatsApp</button>
         <button class="btn btn-outline btn-sm" data-role="btn-regerar">Regerar</button>
         <button class="btn btn-outline btn-sm" data-role="btn-parecer" style="color:#8fd0ff"
           title="Nota Técnica Analítica (NTA): estudo aprofundado da matéria, por lentes de especialista. Sob demanda: não entra no &quot;Gerar todas&quot;; um diálogo confirma provedor e modelo antes de gerar.">⚖ Nota Técnica Analítica (NTA)</button>
@@ -889,6 +890,7 @@ function renderCard(it) {
   card.querySelector('[data-role=btn-regerar]').addEventListener('click', () => gerarAnaliseItem(it, true));
   card.querySelector('[data-role=btn-reanalisar]').addEventListener('click', () => abrirModalReanalise(it));
   card.querySelector('[data-role=btn-verificar-item]').addEventListener('click', () => verificarAtualizacaoItemUI(it));
+  card.querySelector('[data-role=btn-zap]').addEventListener('click', ev => copiarZapDoItem(it, ev.currentTarget, ev.shiftKey));
   card.querySelector('[data-role=btn-parecer]').addEventListener('click', () => gerarParecerEspecialista(it));
   card.querySelector('[data-role=btn-abrir-parecer]').addEventListener('click', () => abrirParecerSalvo(it));
   card.querySelector('[data-role=btn-abrir-conferencia]').addEventListener('click', () => abrirParecerSalvo(it, 'conferencia'));
@@ -9209,6 +9211,93 @@ function confirmarModeloParecer(it, { apoioSenado = [] } = {}) {
 }
 
 /** Onde a NTA gerada nesta pauta é gravada (a de outra origem exibida no card, it._chaveParecer, não entra aqui). */
+// ============================================================
+//  MENSAGEM DE WHATSAPP SOBRE O MÉRITO — botão "WhatsApp" do cartão (09/12/2026)
+// ============================================================
+// O mesmo resumo que o bot monta no /zap, com as mesmas regras (zap-comum.js): sai da nota salva — a NTA da
+// proposição, se houver (a da pauta ou a individual, a mais recente); senão a nota técnica do cartão — e é
+// copiado para a área de transferência, como os demais botões de WhatsApp.
+// A mensagem gerada fica guardada em /mensagens_zap/{chave}, com o carimbo da nota de que saiu: o clique seguinte
+// só copia (sem chamar a IA, e todo mundo vê o mesmo texto). Nó à parte, lido só no clique — não pesa a carga da
+// pauta. Nota editada ou regerada depois = carimbo diferente: o sistema pergunta se gera de novo.
+// A chamada de IA sai na chave de quem clica. Número da mensagem que não está na nota: aviso antes de copiar.
+const ZAP_PATH = ch => `${FIREBASE_URL}/mensagens_zap/${encodeURIComponent(ch)}.json`;
+const rotuloZapDoItem = it => (it.sigla && it.numero ? `${it.sigla} ${it.numero}${it.ano ? '/' + it.ano : ''}` : String(it.titulo || it.apelido || it.chave || '').trim());
+
+/** A nota mais completa da matéria → { texto, tipo: 'nta'|'nota', origem } ou null (a mesma escolha do bot). */
+async function fonteZapDoItem(it) {
+  let nomes = [];
+  try {
+    const r = await fetch(`${FIREBASE_URL}/pareceres.json?shallow=true`);
+    if (r.ok) nomes = Object.keys((await r.json()) || {});
+  } catch (_) {}
+  const alvo = `__${it.chave}`.toUpperCase();
+  const quando = p => Date.parse((p && ((p.meta && p.meta.em) || p.geradoEm)) || '') || 0;
+  let melhor = null;
+  for (const nome of nomes.filter(n => n.toUpperCase().endsWith(alvo))) {
+    let p = null;
+    try { const r = await fetch(PARECER_PATH(nome)); if (r.ok) p = await r.json(); } catch (_) {}
+    if (p && (!melhor || quando(p) > quando(melhor))) melhor = p;
+  }
+  const dia = ms => (ms ? new Date(ms).toLocaleDateString('pt-BR') : '');
+  const textoNta = ZapComum.textoDaNta(melhor);
+  if (textoNta.length > 400) {
+    return { texto: textoNta, tipo: 'nta', origem: `NTA ${melhor.manual || melhor.html ? 'elaborada pela equipe' : 'gerada na extensão'}${quando(melhor) ? `, de ${dia(quando(melhor))}` : ''}` };
+  }
+  const nota = ZapComum.textoDaNotaTecnica(it.analise);
+  if (nota.length > 200) return { texto: nota, tipo: 'nota', origem: 'nota técnica' };
+  return null;
+}
+
+/** Clique no botão "WhatsApp" do cartão. `regerar` (Shift+clique): monta de novo mesmo havendo mensagem guardada. */
+async function copiarZapDoItem(it, btn, regerar = false) {
+  const rotuloBtn = btn.textContent;
+  const restaurar = () => { btn.disabled = false; btn.textContent = rotuloBtn; };
+  btn.disabled = true;
+  btn.textContent = '… buscando';
+  try {
+    const fonte = await fonteZapDoItem(it);
+    if (!fonte) { mostrarToast('Esta matéria ainda não tem nota: a mensagem de WhatsApp sai da nota. Gere a nota antes.', 'aviso'); return; }
+    const carimbo = ZapComum.carimboDaFonte(fonte.texto);
+    let salva = null;
+    try { const r = await fetch(ZAP_PATH(it.chave)); if (r.ok) salva = await r.json(); } catch (_) {}
+    if (salva && salva.texto && !regerar) {
+      const de = `${salva.geradoEm ? ` em ${formatDataHora(salva.geradoEm)}` : ''}${salva.geradoPor ? ` por ${salva.geradoPor}` : ''}`;
+      const mesma = salva.carimbo === carimbo;
+      if (mesma || !confirm(`A nota mudou depois que a mensagem de WhatsApp foi gerada${de}.\n\nOK: gerar a mensagem de novo, pela nota atual.\nCancelar: copiar a mensagem guardada (anterior à mudança).`)) {
+        const ok = await copiarParaAreaTransferencia(salva.texto);
+        mostrarToast(ok ? `✓ Mensagem de WhatsApp copiada (gerada${de}) — cole no WhatsApp.${mesma ? '' : ' Atenção: ela é anterior à mudança da nota.'}` + ((salva.fora || []).length ? ` Confira: ${salva.fora.slice(0, 8).join(', ')} não ${salva.fora.length === 1 ? 'está' : 'estão'} na nota.` : '')
+          : 'Não foi possível copiar automaticamente. Verifique se a aba está ativa e tente de novo.', ok && mesma && !(salva.fora || []).length ? 'sucesso' : 'aviso');
+        return;
+      }
+    }
+    await carregarConfig();
+    if (!state.config?.apiKey) { mostrarToast('Configure a chave de API no painel principal (Configurações): a mensagem é montada pela IA, na sua chave.', 'aviso'); return; }
+    btn.textContent = '… gerando';
+    resetAbortAll();
+    const rotulo = rotuloZapDoItem(it);
+    const r = await chamarIA({ provedorId: state.config.provedor || 'gemini', apiKey: state.config.apiKey, modelo: state.config.modelo,
+      prompt: ZapComum.montarPrompt({ rotulo, texto: fonte.texto }), pdfBuffers: [], opcoes: { maxSaida: 6000 } });
+    if (!String(r.text || '').trim()) throw new Error('a IA respondeu vazio — tente de novo');
+    const mensagem = ZapComum.limparMensagem(r.text);
+    // o número da própria matéria vem do rótulo (a nota técnica do item nem sempre o repete no texto)
+    const fora = ZapComum.numerosFora(mensagem, `${rotulo}\n${fonte.texto}`);
+    const cortada = fonte.texto.length > ZapComum.MAX_FONTE;
+    const registro = { texto: mensagem, carimbo, fonte: fonte.tipo, origem: fonte.origem, geradoEm: new Date().toISOString(),
+      geradoPor: state.config?.nomeUsuario || 'equipe', modelo: state.config.modelo || '', ...(fora.length ? { fora } : {}), ...(cortada ? { cortada: true } : {}) };
+    let guardou = true;
+    try { const w = await fetch(ZAP_PATH(it.chave), { method: 'PUT', body: JSON.stringify(registro) }); if (!w.ok) throw new Error(`HTTP ${w.status}`); }
+    catch (e) { guardou = false; console.warn(`Mensagem de WhatsApp de ${it.chave} não foi guardada:`, e.message); }
+    if (fora.length && !confirm(`Confira antes de enviar: ${fora.length === 1 ? 'este número da mensagem não está' : 'estes números da mensagem não estão'} na nota:\n\n${fora.slice(0, 20).join(', ')}\n\nOK: copiar assim mesmo.\nCancelar: não copiar (Shift+clique no botão gera outra).`)) return;
+    const ok = await copiarParaAreaTransferencia(mensagem);
+    mostrarToast(ok ? `✓ Mensagem de WhatsApp copiada (${mensagem.length} caracteres; fonte: ${fonte.origem}) — cole no WhatsApp.`
+        + (cortada ? ' A nota é maior do que cabe numa chamada: a mensagem considerou só o começo dela.' : '') + (guardou ? '' : ' Não consegui guardar a mensagem: o próximo clique vai gerar de novo.')
+      : 'A mensagem foi gerada, mas não consegui copiar automaticamente. Verifique se a aba está ativa e clique de novo (ela está guardada).', ok && guardou && !cortada ? 'sucesso' : 'aviso');
+  } catch (e) {
+    if (!isAbortError(e)) { console.warn(`Mensagem de WhatsApp não gerada para ${it.chave}:`, e.message); mostrarToast('Mensagem de WhatsApp não gerada: ' + e.message, 'erro'); }
+  } finally { restaurar(); }
+}
+
 const chaveParecerDaPauta = it => `${state.pauta.id}__${it.chave}`;
 const PARECER_ANTERIOR_PATH = (ch, carimbo, sub) => `${FIREBASE_URL}/pareceres_anteriores/${encodeURIComponent(ch)}/${encodeURIComponent(carimbo)}${sub ? '/' + sub : ''}.json`;
 
