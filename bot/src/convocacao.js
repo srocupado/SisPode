@@ -16,6 +16,11 @@
 // Sessão semipresencial ganha, em seguida, o aviso do registro pelo app Infoleg.
 // Quando a pauta sai DEPOIS de um aviso sem pauta, a convocação é reenviada
 // uma vez, já com a pauta.
+// Pauta que sai com a SESSÃO JÁ EM ANDAMENTO (09/12/2026): a sessão de 08/12 foi anunciada sem pauta, abriu às
+// 14h42 e a Ordem do Dia só foi publicada às 16h59 — o vigia só olhava sessão por começar, e ninguém avisou. A
+// sessão anunciada sem pauta segue vigiada depois da hora marcada, até encerrar: saindo a pauta, o grupo recebe
+// "PUBLICADA A ORDEM DO DIA" com os itens (não a convocação de novo) e o modo automático é disparado. Sessão em
+// andamento que o bot nunca anunciou continua sem aviso retroativo.
 //
 // Fontes: a agenda do portal (camara.leg.br/agenda, categoria Plenário, de hoje
 // a +7 dias) e, se ela falhar, a API de Dados Abertos; a pauta pela página da
@@ -59,6 +64,17 @@ function ehConvocada(ev, agora) {
   if (!/^(convocad|agendad|prevista)/i.test(String(ev.situacao || '').trim())) return false;
   return !!ev.data && `${ev.data}T${ev.hora || '23:59'}` > agora;
 }
+/**
+ * Sessão de HOJE que já passou da hora marcada e não acabou: aberta, ou convocada à espera de abrir. É a janela
+ * em que a pauta ainda pode sair e o anúncio de convocação já não cabe.
+ */
+function ehEmCurso(ev, agora) {
+  if (!ev.data || ev.data !== String(agora).slice(0, 10)) return false;
+  const sit = String(ev.situacao || '').trim();
+  if (/^(encerrad|cancelad|desconvocad|n[ãa]o\s+realizad|adiad|suspens)/i.test(sit)) return false;
+  if (/^em\s+andamento/i.test(sit)) return true;
+  return !!ev.hora && `${ev.data}T${ev.hora}` <= agora;
+}
 function tipoSessao(nome) {
   if (/extraordin/i.test(nome || '')) return 'SESSÃO EXTRAORDINÁRIA';
   if (/ordin[áa]ria/i.test(nome || '')) return 'SESSÃO ORDINÁRIA';
@@ -68,11 +84,20 @@ function horaBR(hora) {
   const m = /^(\d{2}):(\d{2})/.exec(hora || '');
   return m ? `${m[1]}h${m[2] === '00' ? '' : m[2]}` : '';
 }
-function cabecalho(ev) {
+function diaDaSessao(ev) {
   const [a, m, d] = ev.data.split('-').map(Number);
-  const dia = DIAS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()];
+  return `${DIAS[new Date(Date.UTC(a, m - 1, d)).getUTCDay()]} (${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')})`;
+}
+function cabecalho(ev) {
   const h = horaBR(ev.hora);
-  return `❗ *CONVOCAÇÃO DE ${tipoSessao(ev.nome)} – ${dia} (${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')})${h ? ` – ${h}` : ''}*`;
+  return `❗ *CONVOCAÇÃO DE ${tipoSessao(ev.nome)} – ${diaDaSessao(ev)}${h ? ` – ${h}` : ''}*`;
+}
+/** A pauta saiu com a sessão já em andamento: não é mais convocação, é a Ordem do Dia publicada. */
+function cabecalhoPublicada(ev) {
+  return `❗ *PUBLICADA A ORDEM DO DIA – ${tipoSessao(ev.nome)} – ${diaDaSessao(ev)}*`;
+}
+function montarPublicada(ev, linhas) {
+  return cabecalhoPublicada(ev) + '\n\n🗒️  *Pauta*\n' + linhas.join('\n');
 }
 // Sessão SEMIPRESENCIAL (pedido de 10/11/2026): logo depois da convocação, um
 // segundo aviso — presença e voto pelo app Infoleg. Vai só no 1º anúncio da
@@ -294,26 +319,30 @@ async function tickConvocacoes(cfg = _cfg) {
   if (!destino) return [];
   const agora = (cfg.agora || agoraSP)();
   const ler = cfg.fbGet || fbGet, gravar = cfg.fbPatch || fbPatch;
-  const sessoes = (await sessoesProximas(agora.slice(0, 10))).filter(e => ehSessaoDeliberativa(e) && ehConvocada(e, agora));
-  if (!sessoes.length) return [];
+  const deliberativas = (await sessoesProximas(agora.slice(0, 10))).filter(ehSessaoDeliberativa);
+  const porComecar = deliberativas.filter(e => ehConvocada(e, agora));
+  const emCurso = deliberativas.filter(e => !ehConvocada(e, agora) && ehEmCurso(e, agora));
+  if (!porComecar.length && !emCurso.length) return [];
   const reg = (await ler('/bot/convocacoes')) || {};   // falha aqui = nada enviado neste tick
   const enviadas = [];
-  for (const ev of sessoes) {
+  for (const ev of [...porComecar, ...emCurso]) {
+    const andando = emCurso.includes(ev);
     const ja = reg[ev.id] || _anunciadas.get(String(ev.id));
     if (ja && ja.comPauta) continue;
+    if (andando && !ja) continue;   // sessão em andamento que o bot nunca anunciou: sem aviso retroativo
     const itens = await pautaDaSessao(ev.id);
     if (ja && !itens.length) continue;   // já avisada sem pauta; a pauta ainda não saiu
     let pautaImportada = null;
     if (itens.length) { try { pautaImportada = await pautaAtualImportada(); } catch (_) {} }
     const linhas = itens.length ? await linhasDaPauta(itens, { perfil: cfg.perfilIA ? cfg.perfilIA() : null, pautaImportada }) : [];
-    const texto = montarMensagem(ev, linhas);
+    const texto = andando ? montarPublicada(ev, linhas) : montarMensagem(ev, linhas);
     await cfg.api.sendMessage(destino, texto);
     _anunciadas.set(String(ev.id), { comPauta: linhas.length > 0 });
     if (!ja && ehSemipresencial(ev)) {
       await cfg.api.sendMessage(destino, AVISO_SEMIPRESENCIAL)
         .catch(e => console.warn(`[convocacao] aviso de semipresencial da sessão ${ev.id} falhou: ${e.message}`));
     }
-    await gravar(`/bot/convocacoes/${ev.id}`, { data: ev.data, hora: ev.hora, comPauta: linhas.length > 0, enviadaEm: new Date().toISOString() })
+    await gravar(`/bot/convocacoes/${ev.id}`, { data: ev.data, hora: ev.hora, comPauta: linhas.length > 0, enviadaEm: new Date().toISOString(), ...(andando ? { pautaComSessaoEmCurso: true } : {}) })
       .catch(e => console.warn(`[convocacao] registro da sessão ${ev.id} não foi salvo: ${e.message}`));
     enviadas.push(texto);
     // Convocação COM pauta: é o gatilho do modo automático (/auto), que roda por conta própria — leva minutos e
@@ -321,7 +350,8 @@ async function tickConvocacoes(cfg = _cfg) {
     if (linhas.length && cfg.aoAnunciarComPauta) {
       Promise.resolve().then(() => cfg.aoAnunciarComPauta(ev)).catch(e => console.warn(`[convocacao] rotina da sessão ${ev.id} falhou: ${e.message}`));
     }
-    console.log(`[convocacao] sessão ${ev.id} (${ev.data} ${ev.hora}) anunciada ${linhas.length ? `com a pauta (${linhas.length} itens)` : 'sem pauta'}.`);
+    console.log(andando ? `[convocacao] sessão ${ev.id} (${ev.data} ${ev.hora}): a pauta saiu com a sessão em andamento — Ordem do Dia anunciada (${linhas.length} itens).`
+      : `[convocacao] sessão ${ev.id} (${ev.data} ${ev.hora}) anunciada ${linhas.length ? `com a pauta (${linhas.length} itens)` : 'sem pauta'}.`);
   }
   return enviadas;
 }
@@ -342,6 +372,6 @@ function iniciarConvocacoes(cfg) {
 
 module.exports = {
   iniciarConvocacoes, tickConvocacoes, AVISO_SEMIPRESENCIAL, ehSemipresencial,
-  ehSessaoDeliberativa, ehConvocada, tipoSessao, cabecalho, montarMensagem, itensDoPortal, itensDaApi, alvoDaUrgencia,
+  ehSessaoDeliberativa, ehConvocada, ehEmCurso, tipoSessao, cabecalho, cabecalhoPublicada, montarMensagem, montarPublicada, itensDoPortal, itensDaApi, alvoDaUrgencia,
   linhaItem, apelidoFallback, promptApelido, textoPromptApelido, APELIDO_SEM_INFORMACAO, apelidoDoItem, fichaDe, normalizarReferencias, agoraSP,
 };
