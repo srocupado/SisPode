@@ -417,12 +417,126 @@ function proposicaoNoTexto(chave, texto) {
   return new RegExp(`(^|\\D)${parseInt(m[1], 10)}/${m[2]}(\\D|$)`).test(t);
 }
 
+// ---------- PDF sem texto legível (08/12/2026) ----------
+// A lista de 08/12/2026 chegou "impressa" em PDF pelo PDFCreator: as letras são desenhos (fontes Type 3) sem a
+// tabela que diz qual caractere cada uma é. O leitor devolve só códigos ("PL 6155/2026" vinha como "%&'($))*+,+("),
+// a leitura por colunas não acha nada e a conferência por IA também não, porque recebia esse mesmo texto e ainda
+// exigia a proposição escrita nele. Nesse caso — e no do PDF digitalizado, sem texto nenhum — a IA recebe o
+// PRÓPRIO PDF e lê as páginas como imagem. Sem texto para conferir, a trava contra invenção passa a ser a base da
+// Câmara: a proposição tem de existir lá, e o começo da descrição lida tem de bater com a ementa dela (um dígito
+// lido errado quase sempre dá uma proposição que existe, mas de outro assunto).
+const AVISO_LIDO_COMO_IMAGEM = 'O PDF não tem texto legível: o item foi lido pela IA na imagem das páginas, e a proposição e a ementa foram conferidas na base da Câmara — confira o número com a lista';
+const AVISO_IMAGEM_SEM_CAMARA = 'O PDF não tem texto legível: o item foi lido pela IA na imagem das páginas, e a base da Câmara não respondeu para conferir a proposição — confira o número com a lista';
+const AVISO_IMAGEM_SEM_CONFERIR = 'O PDF não tem texto legível, e a descrição lida pela IA NÃO bate com a ementa desta proposição na Câmara — o número pode ter sido lido errado; confira com a lista';
+const BLOCO_LEITURA_IMAGEM = 40;   // itens pedidos por chamada: a resposta de uma lista inteira não cabe no limite de saída
+
+/** O texto que o leitor tirou do PDF serve para alguma coisa? Não serve o vazio (PDF digitalizado), o que vem com
+ *  caracteres de controle no lugar das letras, nem o que não tem as palavras mais comuns de uma ementa. */
+function textoIlegivel(texto) {
+  const t = String(texto || '');
+  const visiveis = t.replace(/\s/g, '').length;
+  if (visiveis < 200) return true;
+  const controle = (t.match(/[\u0000-\u0008\u000e-\u001f\u007f-\u009f]/g) || []).length;
+  const comuns = (t.match(/(?:^|[^A-Za-zÀ-ÿ])(?:de|da|do|para|que|Lei|art|sobre|Altera|Institui|Dispõe)(?=[^A-Za-zÀ-ÿ]|$)/g) || []).length;
+  return controle / visiveis > 0.02 || comuns < visiveis / 400;
+}
+
+/** A leitura não achou proposição nenhuma E o texto do PDF é ilegível. (Com letras trocadas por códigos, a leitura
+ *  por colunas ainda devolve um ou outro "item" de lixo: por isso o teste é "nenhuma proposição", e não "nenhum item".) */
+function pdfSemTextoLegivel(itens) {
+  return !itens.some(i => proposicoesDoItem(i).length) && textoIlegivel(itens.texto);
+}
+
+/** O começo da descrição lida na imagem bate com a ementa oficial? Compara, sem acento, as palavras de três
+ *  letras ou mais e os números de dois dígitos ou mais ("Lei nº 9.096" rende "lei" e "096"). */
+function inicioConfere(inicio, ementa) {
+  const pal = x => String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(w => /^\d{2,}$/.test(w) || (w.length >= 3 && /[a-z]/.test(w)));
+  const lidas = pal(inicio).slice(0, 10), oficiais = new Set(pal(ementa));
+  if (lidas.length < 3 || !oficiais.size) return false;
+  return lidas.filter(w => oficiais.has(w)).length / lidas.length >= 0.6;
+}
+
+/** A proposição ("PL 1234/2026") na base da Câmara: { id, ementa }; null se não existe; undefined se a consulta
+ *  falhou (não se sabe — a API da Câmara recusa pedidos em rajada, por isso as novas tentativas). */
+async function proposicaoNaCamara(chave) {
+  const m = new RegExp(`^${RE_PROP.source}$`, 'i').exec(String(chave).trim());
+  if (!m) return null;
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    if (tentativa) await new Promise(ok => setTimeout(ok, 700 * tentativa));
+    try {
+      const r = await fetch(`${API_BASE}/proposicoes?siglaTipo=${m[1].toUpperCase()}&numero=${parseInt(m[2], 10)}&ano=${m[3]}&itens=1`);
+      if (!r.ok) continue;
+      const d = ((await r.json()).dados || [])[0];
+      return d ? { id: d.id, ementa: String(d.ementa || '').replace(/\s+/g, ' ').trim() } : null;
+    } catch (_) { /* tenta de novo */ }
+  }
+  return undefined;
+}
+
+/** Lê a lista inteira na imagem das páginas. Devolve o mesmo que recuperarComIA, mais { imagem: true, semConferir: [n] }. */
+async function lerListaComoImagem(itens, arquivo) {
+  const doc = { kind: 'pdf', b64: bufParaBase64(await arquivo.arrayBuffer()), rotulo: 'Lista da Reunião de Líderes (PDF sem texto legível)' };
+  const lidos = new Map();
+  for (let ini = 1; ini < 400; ini += BLOCO_LEITURA_IMAGEM) {
+    const fim = ini + BLOCO_LEITURA_IMAGEM - 1;
+    const prompt = `O PDF anexo é a lista da Reunião de Líderes da Câmara dos Deputados: uma tabela de itens numerados (em geral com as colunas Num., Proposição, Autoria, Regime e Descrição). O texto dele não pôde ser extraído pelo programa: LEIA AS PÁGINAS COMO IMAGEM.
+
+Transcreva SOMENTE os itens de número ${ini} a ${fim} (se a lista terminar antes, pare onde ela termina). Para cada item:
+- "num": o número do item;
+- "celula": a célula Proposição exatamente como está escrita (ex.: "PL 1234/2026", "PL 6461/2019-EMS", "PL 1993/2021 (Principal: PL 215/2007)"); confira o número e o ano dígito a dígito;
+- "autoria" e "regime": como escritos ("" se a célula estiver vazia ou só com um ponto);
+- "inicio": as doze primeiras palavras da célula Descrição, como escritas.
+Não invente nada e não complete de memória: o que não der para ler fica de fora.
+
+Responda APENAS com JSON, sem cercas de código: {"itens": [{"num": 5, "celula": "PL 724/2003", "autoria": "...", "regime": "...", "inicio": "..."}]}`;
+    let lista = [];
+    try { lista = extrairJSON(await chamarIA(prompt, [doc])) || []; } catch (e) { console.warn('[líderes] leitura do PDF como imagem falhou:', e.message); break; }
+    if (!Array.isArray(lista)) lista = Array.isArray(lista.itens) ? lista.itens : [];
+    let novos = 0;
+    for (const r of lista) {
+      const n = Number(r && r.num);
+      if (!Number.isInteger(n) || n < ini || n > fim || lidos.has(n)) continue;
+      lidos.set(n, r); novos++;
+    }
+    if (novos < BLOCO_LEITURA_IMAGEM) break;   // a lista acabou neste bloco
+  }
+  // Conferência na Câmara, seis consultas por vez.
+  const reUma = new RegExp(RE_PROP.source, 'gi');
+  const chaveDe = x => { const m = new RegExp(`^${RE_PROP.source}$`, 'i').exec(x); return `${m[1].toUpperCase()} ${parseInt(m[2], 10)}/${m[3]}`; };
+  const citadas = new Map();   // n → ["PL 1/2026", …], na ordem da célula
+  for (const [n, r] of lidos) citadas.set(n, [...new Set((String(r.celula || '').replace(/(\d)\.(?=\d{3}\b)/g, '$1').match(reUma) || []).map(chaveDe))]);
+  const todas = [...new Set([...citadas.values()].flat())], naCamara = new Map();
+  for (let i = 0; i < todas.length; i += 4) await Promise.all(todas.slice(i, i + 4).map(async ch => naCamara.set(ch, await proposicaoNaCamara(ch))));
+  const novos = [], semConferir = [], descartados = [];
+  for (const n of [...lidos.keys()].sort((a, b) => a - b)) {
+    // Fica a proposição que existe na Câmara e a que não deu para consultar; sai só a que a Câmara diz não existir.
+    const r = lidos.get(n), props = citadas.get(n).filter(ch => naCamara.get(ch) !== null);
+    if (!props.length) { descartados.push(n); continue; }
+    const conhecidas = props.filter(ch => naCamara.get(ch));
+    const confere = conhecidas.some(ch => inicioConfere(r.inicio, naCamara.get(ch).ementa));
+    if (!confere && conhecidas.length) semConferir.push(n);   // a Câmara respondeu, e a ementa é de outro assunto
+    const celula = String(r.celula || '').replace(/(\d)\.(?=\d{3}\b)/g, '$1').replace(/\s+/g, ' ').trim();   // "1.993/2021" → "1993/2021"
+    const todasExistem = citadas.get(n).length === props.length;
+    novos.push({
+      num: String(n), prop: todasExistem && celula ? celula : props.join(' '),
+      autoria: String(r.autoria || '').trim(), regime: String(r.regime || '').trim(),
+      // Sem texto no PDF, a descrição é a ementa oficial quando confere; senão, o que a IA leu, para a conferência à mão.
+      descricao: confere ? (conhecidas.length > 1 ? conhecidas.map(ch => `${ch}: ${naCamara.get(ch).ementa}`).join(' ') : naCamara.get(conhecidas[0]).ementa) : `${String(r.inicio || '').trim()}…`,
+      extras: {}, lidoPorIA: true, avisoLeitura: confere ? AVISO_LIDO_COMO_IMAGEM : conhecidas.length ? AVISO_IMAGEM_SEM_CONFERIR : AVISO_IMAGEM_SEM_CAMARA,
+    });
+  }
+  Object.defineProperty(novos, 'texto', { value: itens.texto, enumerable: false });
+  return { itens: novos, recuperados: novos.map(i => Number(i.num)), pendentes: [...new Set([...itensAConferir(novos), ...descartados])].sort((a, b) => a - b), imagem: true, semConferir };
+}
+
 /** Conferência por IA — a mesma ideia das lacunas da pauta do Plenário:
  *  só os itens que a leitura não entregou vão para a IA, com o texto do PDF; a
  *  resposta só vira item se cada proposição estiver ESCRITA no documento, e o
  *  item volta marcado (lidoPorIA) para conferência. O que não passa continua
  *  como pendência visível. Devolve { itens, recuperados: [n], pendentes: [n] }. */
-async function recuperarComIA(itens, faltam = itensAConferir(itens)) {
+async function recuperarComIA(itens, faltam = itensAConferir(itens), arquivo = null) {
+  // PDF sem texto legível: não há texto para mandar nem para conferir. A IA lê as páginas como imagem.
+  if (arquivo && pdfSemTextoLegivel(itens)) return lerListaComoImagem(itens, arquivo);
   // Formato irreconhecível (nenhum item lido): a IA lê a lista INTEIRA — o
   // remetente da lista não segue padrão, e o layout muda de uma reunião para outra.
   const todos = !itens.length && !!String(itens.texto || '').trim();
@@ -548,24 +662,31 @@ async function processarPDFModal(file) {
     let itens = await lerListaDoPDF(file);
     // O que a leitura por colunas não entregou vai para a IA (se houver chave), com trava contra invenção.
     let viaIA = null;
-    if ((itensAConferir(itens).length || !itens.length) && app.config.apiKey) {
-      label.textContent = '⏳ Conferindo com a IA os itens que a leitura não entregou...';
-      viaIA = await recuperarComIA(itens);
+    const semTexto = pdfSemTextoLegivel(itens);   // letras sem mapa de caracteres, ou PDF digitalizado
+    if ((itensAConferir(itens).length || !itens.length || semTexto) && app.config.apiKey) {
+      label.textContent = semTexto ? '⏳ Este PDF não tem texto legível. A IA está lendo as páginas como imagem (pode levar alguns minutos)...'
+        : '⏳ Conferindo com a IA os itens que a leitura não entregou...';
+      viaIA = await recuperarComIA(itens, undefined, file);
       itens = viaIA.itens;
     }
     const props = itens.flatMap(it => proposicoesDoItem(it).map(p => ({ ...p, item: it })));
     _bufferPDF = { nome: file.name, itens, props };
 
     if (!props.length) {
-      label.textContent = app.config.apiKey ? '⚠ Nenhuma proposição encontrada no PDF (nem pela leitura por colunas, nem pela IA)'
-        : '⚠ Nenhuma proposição encontrada no PDF — formato não reconhecido. Com a chave de IA configurada (⚙ Configurações), a IA lê a lista';
+      label.textContent = semTexto
+        ? (app.config.apiKey ? '⚠ Este PDF não tem texto legível (foi gerado como imagem ou por impressão), e a IA não conseguiu ler as páginas. Peça o arquivo original a quem enviou'
+          : '⚠ Este PDF não tem texto legível (foi gerado como imagem ou por impressão). Com a chave de IA configurada (⚙ Configurações), a IA lê as páginas; ou peça o arquivo original a quem enviou')
+        : app.config.apiKey ? '⚠ Nenhuma proposição encontrada no PDF (nem pela leitura por colunas, nem pela IA)'
+          : '⚠ Nenhuma proposição encontrada no PDF — formato não reconhecido. Com a chave de IA configurada (⚙ Configurações), a IA lê a lista';
       cx.style.display = 'none';
       document.getElementById('btn-criar-reuniao').disabled = true;
       return;
     }
 
     const problemas = conferirLeitura(itens);
-    const ia = viaIA?.recuperados.length ? ` · item(ns) ${viaIA.recuperados.join(', ')} lido(s) pela IA — confira` : '';
+    const ia = viaIA?.imagem
+      ? ` · PDF sem texto legível: lista lida pela IA na imagem das páginas e conferida na base da Câmara — confira os números com o documento${viaIA.semConferir.length ? `; descrição NÃO bate com a ementa no(s) item(ns) ${viaIA.semConferir.join(', ')}` : ''}${viaIA.pendentes.length ? `; item(ns) ${viaIA.pendentes.join(', ')} sem proposição confirmada` : ''}`
+      : viaIA?.recuperados.length ? ` · item(ns) ${viaIA.recuperados.join(', ')} lido(s) pela IA — confira` : '';
     label.textContent = problemas.length
       ? `⚠ ${file.name} — ${itens.length} itens, ${props.length} proposições${ia}. Confira: ${problemas.join('; ')}${app.config.apiKey ? '' : ' (com a chave de IA configurada, eu tentaria ler esses itens)'}`
       : `${ia ? '⚠' : '✓'} ${file.name} — ${itens.length} itens, ${props.length} proposições${ia}`;
@@ -613,7 +734,7 @@ async function criarReuniao() {
       descricaoPdf:  p.item.descricao,
       extrasPdf:     p.item.extras || {},   // Relator / Parecer / Solicitações de Pauta, quando a lista traz
       lidoPorIA:     !!p.item.lidoPorIA,
-      avisoTeor:     p.item.lidoPorIA ? AVISO_LIDO_POR_IA : '',
+      avisoTeor:     p.item.lidoPorIA ? (p.item.avisoLeitura || AVISO_LIDO_POR_IA) : '',
       idCamara:      null,
       ementa:        '',
       autoresApi:    [],
@@ -2224,7 +2345,7 @@ async function resumirProposicao(it, signal) {
 
   it.refsSuspeitas = validarReferencias(`${it.objetivo} ${it.justificativa} ${it.comparativo}`, fonte);
   const votacao = textoEmVotacao(it);
-  const avisos = it.lidoPorIA ? [AVISO_LIDO_POR_IA] : [];
+  const avisos = it.lidoPorIA ? [it.avisoTeor || AVISO_LIDO_POR_IA] : [];
   if (it.dadosPeloPortal) {
     const ap = it.portalApurou || {};
     const falta = [!ap.tramitacao && (it.sigla === 'MPV' ? 'relatoria de Plenário' : 'situação da urgência, relatoria e emendas do Senado'), !ap.pareceres && 'parecer de Plenário'].filter(Boolean);

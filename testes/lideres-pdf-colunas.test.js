@@ -114,8 +114,8 @@ function pagina8(ini, fim, { semProp = [] } = {}) {
   ok(JSON.stringify(rd.itens.map(x => x.prop)) === '["PL 7001/2026","PLP 12/2025"]' && rd.itens.every(x => x.lidoPorIA), `entram os itens escritos no PDF, marcados; o inventado (PL 1/2026) não (${rd.itens.map(x => x.prop).join(', ')})`);
 
   const src = fonte;
-  ok(/\(itensAConferir\(itens\)\.length \|\| !itens\.length\) && app\.config\.apiKey/.test(src) && /lido\(s\) pela IA — confira/.test(src), 'o modal chama a IA só com pendência (ou nada lido) e chave, e avisa o que veio dela');
-  ok(/const avisos = it\.lidoPorIA \? \[AVISO_LIDO_POR_IA\] : \[\];/.test(src), 'o aviso "lido pela IA" sobrevive ao resumo do item');
+  ok(/\(itensAConferir\(itens\)\.length \|\| !itens\.length \|\| semTexto\) && app\.config\.apiKey/.test(src) && /lido\(s\) pela IA — confira/.test(src), 'o modal chama a IA só com pendência (ou nada lido) e chave, e avisa o que veio dela');
+  ok(/const avisos = it\.lidoPorIA \? \[it\.avisoTeor \|\| AVISO_LIDO_POR_IA\] : \[\];/.test(src), 'o aviso "lido pela IA" (ou o da leitura por imagem, desde 08/12/2026) sobrevive ao resumo do item');
 
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);

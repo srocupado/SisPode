@@ -33,6 +33,7 @@ as notas técnicas e os documentos oficiais.
 | `/analisar` | Gera as notas técnicas da pauta importada — mesmo fluxo do "Gerar todas" do painel, rodando na **sua** chave (pede confirmação e mostra o progresso) |
 | `/exportar` | Gera e envia o **PDF institucional** da pauta com as análises (idêntico ao do painel) |
 | `/nota PL 1234/2026` | Mostra a **nota técnica como está salva** no painel — texto integral, **sem a IA reprocessar**. Use quando quer LER a nota (não perguntar sobre ela) |
+| `/zap PL 1234/2026` | Monta a **mensagem de WhatsApp sobre o mérito** a partir da nota salva (a NTA, se houver; senão a nota técnica): blocos por tema, tópicos curtos com os números, pronta para copiar. Também funciona com **PDF de nota técnica**: as nossas notas disparam sozinhas; outro PDF, com a legenda `zap` ou `/zap` em resposta ao arquivo. Se algum número da mensagem não estiver na nota, o bot avisa — **confira antes de enviar** |
 | `/perguntar PL 1234/2026 qual o impacto no SUS?` | A IA **responde** com base na nota técnica e nos documentos (texto elaborado, não a nota literal — para o texto integral use `/nota`) |
 | `/perguntar algum item é de autoria do Podemos?` | Pergunta sobre a **pauta em geral**. Autoria do Podemos é sempre **verificada na API da Câmara**, não inferida pela IA |
 | `/documentos PL 1234/2026` | Lista os documentos da tramitação (pareceres, emendas, textos) que **não** foram considerados na nota técnica |

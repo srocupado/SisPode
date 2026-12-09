@@ -8,7 +8,7 @@ const { BOT_TOKEN, GRUPO_CHAT_ID, ADMIN_USER_ID, CRON_MINUTOS, TRANSCRIBE_GEMINI
 const { recuperarLacunasBot, textoLacunas, verificarPautaNova, resumoPauta, baixarPautaAtual, montarPautaFirebase, pautaJaExiste, gravarPauta, rotuloSituacao, rotuloPauta, ultimasPautas, pautaPorId, chavesComAnalise, contarAnalisesDaPauta, verificarJaImportada } = require('./src/pauta');
 const { getPerfil, setPerfil, removerChave, isAutorizado, autorizar, revogar, listarAutorizados } = require('./src/store');
 const { PROVEDORES, testarChave, transcreverAudio, listarModelos } = require('./src/ia');
-const { perguntar, limparConversa, listarDocumentos, agregarDocumentos, carregarAnaliseMaisRecente, mostrarNota, documentosParaBaixar, baixarDocumento } = require('./src/perguntar');
+const { perguntar, limparConversa, conversaDe, extrairRefProposicao, listarDocumentos, agregarDocumentos, carregarAnaliseMaisRecente, mostrarNota, documentosParaBaixar, baixarDocumento } = require('./src/perguntar');
 const { gerarDigest, elaborarMinuta, pdfMinuta, listarAssinantes, assinar, desassinar, ehAssinante, jaEnviadoNaSemana, marcarEnvioDaSemana, ehHoraDoEnvio } = require('./src/digest');
 const { gerarResumoRodaViva, ultimoEpisodio, ehHoraDoEnvioRodaViva, jaEnviadoRodaViva, marcarEnvioRodaViva, episodioRecente, ajustarAgendaRodaViva } = require('./src/rodaviva');
 const { conversar, limparMemoria } = require('./src/agente');
@@ -21,6 +21,7 @@ const { imagemVotacao } = require('./src/imagem');
 const { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao } = require('./src/worker');
 const { setAutoLigado, statusAuto, autoLigado, rotinaAuto, retomarRotinasInterrompidas } = require('./src/auto');
 const { criarRevezamento } = require('./src/auto-chaves');
+const ZAP = require('./src/zap');
 const { SIGLAS_AVULSA, entradaDoTexto, refDoTexto: refAvulsaDoTexto, pedidoDeAvulsa, refDoPdf, resolverProposicao, resumoNotasExistentes, rotuloProp, chaveProp } = require('./src/avulsa');
 const { fbGet, fbPut } = require('./src/firebase');
 const { iniciarMonitor, setMonitorLigado, statusMonitor, marcarOddImportada, listarMsgsGrupo, revisarMsgGrupo, registrarMsgGrupo, carregarMsgsGrupo, setFaltantesAuto, getFaltantesAuto } = require('./src/monitor');
@@ -83,6 +84,7 @@ const TEXTO_AJUDA =
   '/perguntar PL 1234/2026 <pergunta> — pergunta sobre um item da pauta (usa a nota técnica e os documentos da matéria)\n' +
   '/perguntar <pergunta> — pergunta sobre a pauta em geral\n' +
   '/nota PL 1234/2026 — mostra a nota técnica COMO ESTÁ SALVA no painel (texto integral, sem a IA reprocessar)\n' +
+  '/zap PL 1234/2026 — mensagem de WhatsApp sobre o MÉRITO, tirada da nota salva no SisPode (a NTA, se houver; senão a nota técnica). Também vale para PDF de nota técnica: no grupo sai sozinha quando o PDF é das nossas notas; qualquer outro PDF, com a legenda "zap" ou /zap em resposta ao arquivo\n' +
   '/comissao <comissão> [data] — pauta de uma COMISSÃO da Câmara (ex.: /comissao CCJ hoje)\n' +
   '/comissoeshoje [data] — quais comissões têm reunião deliberativa\n' +
   '/varrercomissoes [data] — varre as comissões atrás de projetos do Podemos (autoria/relatoria)\n' +
@@ -970,6 +972,79 @@ async function fluxoNota(ctx, texto) {
   }
 }
 bot.command('nota', ctx => fluxoNota(ctx, ctx.match));
+// ---------- /zap: mensagem de WhatsApp sobre o mérito (regras e conferência: src/zap.js) ----------
+const ehPdfDoc = doc => !!doc && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || ''));
+const LEGENDA_ZAP = /(^|[^\p{L}\d])\/?zap(?![\p{L}\d])/iu;
+
+/** Da nota (texto) à mensagem no chat: as partes prontas para copiar e, à parte, a fonte e o que conferir. */
+async function enviarZap(ctx, { rotulo, texto, origem }) {
+  const chaves = revezamento.chaves();
+  if (!chaves.length) return ctx.reply('A mensagem sai nas chaves do modo automático, e o administrador está sem chave de IA (/config).');
+  const resp = { reply_parameters: { message_id: ctx.message.message_id, allow_sending_without_reply: true } };
+  const aviso = await ctx.reply(`✍️ Montando a mensagem de WhatsApp — ${rotulo}…`, resp).catch(() => null);
+  try {
+    const r = await ZAP.mensagemDeMerito({ rotulo, texto }, { chaves });
+    for (const parte of r.partes) await ctx.reply(parte);
+    await ctx.reply([`ℹ️ Fonte: ${origem}.`, ZAP.textoAvisos(r)].filter(Boolean).join('\n')).catch(() => {});
+    console.log(`[zap] ${rotulo}: ${r.mensagem.length} caracteres em ${r.partes.length} parte(s), chave de ${r.dono}${r.tentativas > 1 ? ` (${r.tentativas}ª da roda)` : ''}${r.fora.length ? `, ${r.fora.length} número(s) fora da nota` : ''}.`);
+  } catch (e) {
+    console.error('/zap falhou:', e);
+    await ctx.reply(`Não consegui montar a mensagem de ${rotulo}: ${e.message}`, resp).catch(() => {});
+  } finally {
+    if (aviso) ctx.api.deleteMessage(ctx.chat.id, aviso.message_id).catch(() => {});
+  }
+}
+
+/** O texto de um PDF que está no Telegram (o desta mensagem ou o da mensagem respondida). */
+async function textoDoPdfTelegram(doc) {
+  const file = await bot.api.getFile(doc.file_id);
+  const res = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
+  if (!res.ok) throw new Error(`download: HTTP ${res.status}`);
+  return extrairTextoPdf(new Uint8Array(await res.arrayBuffer()));
+}
+
+/** Mensagem a partir de um PDF de nota. `texto` já extraído evita baixar duas vezes. */
+async function zapDoPdf(ctx, doc, texto = null) {
+  const nome = String(doc.file_name || 'nota.pdf');
+  if (doc.file_size > 20 * 1024 * 1024) return ctx.reply('PDF acima de 20 MB — o Telegram não deixa o bot baixar.');
+  try {
+    if (texto == null) texto = await textoDoPdfTelegram(doc);
+  } catch (e) { return ctx.reply(`Não consegui baixar o PDF: ${e.message}`); }
+  if (!ZAP.textoLegivel(texto)) {
+    return ctx.reply('Não consegui ler o texto desse PDF (escaneado ou com fonte sem mapa de caracteres). Se a nota está no SisPode, use /zap com o número da proposição.');
+  }
+  return enviarZap(ctx, { rotulo: nome.replace(/\.pdf$/i, ''), texto, origem: `PDF "${nome}", enviado por ${nomeDe(ctx) || 'usuário do grupo'}` });
+}
+
+async function cmdZap(ctx, arg) {
+  // em resposta a um PDF: a nota é o arquivo
+  const respondido = ctx.message.reply_to_message && ctx.message.reply_to_message.document;
+  if (ehPdfDoc(respondido)) return zapDoPdf(ctx, respondido);
+  const ref = extrairRefProposicao(arg || '');
+  let chave = '', rotulo = '';
+  if (ref) {
+    rotulo = `${ref.sigla} ${ref.numero}/${ref.ano}`;
+    // o item da pauta em uso pode ter chave própria; fora da pauta, vale a chave padrão (nota individual ou avulsa)
+    const pauta = await pautaDoUsuario(ctx.from.id).catch(() => null);
+    const item = ((pauta && pauta.itens) || []).find(it => it.sigla === ref.sigla && String(it.numero) === String(ref.numero) && String(it.ano) === String(ref.ano));
+    chave = (item && item.chave) || `${ref.sigla}-${ref.numero}-${ref.ano}`;
+  } else {
+    const c = conversaDe(ctx.from.id);
+    if (!c || !c.chave) return ctx.reply('Diga a proposição: /zap PL 1234/2026. Ou responda com /zap a um PDF de nota técnica.');
+    chave = c.chave;
+    rotulo = String(chave).replace(/-(\d+)-(\d{4})$/, ' $1/$2');
+  }
+  await ctx.replyWithChatAction('typing').catch(() => {});
+  let fonte = null;
+  try { fonte = await ZAP.fonteDaProposicao(chave); }
+  catch (e) { return ctx.reply(`Não consegui ler as notas do SisPode: ${e.message}`); }
+  if (!fonte) {
+    return ctx.reply(`${rotulo} não tem nota salva no SisPode, e a mensagem sai da nota. Gere a nota antes: /analisar (itens da pauta), /avulsa ${rotulo} (fora da pauta) ou pelo painel.`);
+  }
+  return enviarZap(ctx, { rotulo, texto: fonte.texto, origem: fonte.origem });
+}
+bot.command('zap', ctx => cmdZap(ctx, ctx.match));
+
 bot.command('limpar', ctx => { limparConversa(ctx.from.id); limparMemoria(ctx.from.id); return ctx.reply('Conversa zerada (histórico, memória do assistente e documentos agregados).'); });
 
 // ---------- Documentos extras (porte do seletor do painel) ----------
@@ -1480,17 +1555,25 @@ bot.callbackQuery(/^av:(ok|nova|no):([a-f0-9]+)$/, async ctx => {
 // bot segue a rotina do /auto como se tivesse detectado a pauta — importa, gera as notas pendentes e põe no
 // grupo o PDF, os apelidos e os itens do Podemos. Pauta que já está no SisPode: só avisa (não gasta chave).
 // PDF que não é pauta, remetente não autorizado, modo desligado ou qualquer falha de leitura: fica calado.
+// Antes da pauta vem a NOTA TÉCNICA (08/12/2026): PDF com o cabeçalho das nossas notas, ou qualquer PDF com a
+// legenda "zap", vira a mensagem de WhatsApp sobre o mérito — com o modo automático ligado ou não.
 async function pautaPdfNoGrupo(ctx) {
   try {
     if (!GRUPO_CHAT_ID || String(ctx.chat.id) !== String(GRUPO_CHAT_ID) || !isAutorizado(ctx.from?.id)) return;
     const doc = ctx.message.document;
     if (!(doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || '')) || doc.file_size > 20 * 1024 * 1024) return;
-    if (!(await autoLigado())) return;
+    // Legenda "zap": a mensagem de WhatsApp desse PDF, seja qual for (08/12/2026; ver src/zap.js).
+    const pedeZap = LEGENDA_ZAP.test(ctx.message.caption || '');
+    const auto = await autoLigado();
     const file = await ctx.getFile();
     const res = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
     if (!res.ok) throw new Error(`download: HTTP ${res.status}`);
     const bytes = Buffer.from(await res.arrayBuffer());
-    const parsed = parsearPauta(await extrairTextoPdf(new Uint8Array(bytes)));
+    const texto = await extrairTextoPdf(new Uint8Array(bytes));
+    // Nota técnica da casa (o cabeçalho das nossas notas) sai sozinha, com o modo automático ligado ou não.
+    if (pedeZap || ZAP.ehNotaDaCasa(texto)) return zapDoPdf(ctx, doc, texto);
+    if (!auto) return;
+    const parsed = parsearPauta(texto);
     if (!ehPautaReconhecida(parsed)) return;
     const docFb = montarPautaFirebase(parsed, `bot-telegram (${nomeDe(ctx)})`, doc.file_name || 'pauta.pdf');
     if (await pautaJaExiste(docFb.id)) {
@@ -1523,6 +1606,7 @@ bot.on('message:document', async ctx => {
     const res = await fetch(`https://api.telegram.org/file/bot${BOT_TOKEN}/${file.file_path}`);
     if (!res.ok) throw new Error(`download: HTTP ${res.status}`);
     const texto  = await extrairTextoPdf(new Uint8Array(await res.arrayBuffer()));
+    if (!paraAvulsa && (LEGENDA_ZAP.test(ctx.message.caption || '') || ZAP.ehNotaDaCasa(texto))) return zapDoPdf(ctx, doc, texto);
     if (paraAvulsa) {
       avulsaAguardaPdf.delete(ctx.from.id);
       if (!getPerfil(ctx.from.id)?.apiKey) return ctx.reply('O /avulsa gera a nota na SUA chave de IA — configure com /config.');
@@ -2769,6 +2853,7 @@ const MENU_COMANDOS = [
   { command: 'pauta',          description: 'Escolher a pauta do SisPode (ou buscar on-line)' },
   { command: 'listar',         description: 'Itens da pauta em uso' },
   { command: 'nota',           description: 'Nota técnica como está salva (ex.: /nota PL 1234/2026)' },
+  { command: 'zap',            description: 'Mensagem de WhatsApp sobre o mérito (ex.: /zap PL 1234/2026)' },
   { command: 'colegio',        description: 'Ficha de proposição avulsa, no formato da Reunião de Líderes' },
   { command: 'ata',            description: 'Anotar a Reunião de Líderes e gerar a mensagem da bancada' },
   { command: 'perguntar',      description: 'Perguntar à IA sobre um item ou a pauta' },

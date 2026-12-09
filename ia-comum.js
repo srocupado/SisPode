@@ -1041,9 +1041,17 @@ async function fetchJson(url) {
   const ehApi = /dadosabertos\.camara\.leg\.br/.test(url);
   if (ehApi && Date.now() < _apiCamaraForaAte) throw new Error('API de Dados Abertos da Câmara fora do ar');
   let res;
-  const t0 = Date.now();
-  try { res = await fetch(url, _comPrazo(25000)); }
-  catch (e) { if (ehApi && e.name === 'TimeoutError') _apiCamaraForaAte = Date.now() + 60000; throw e; }
+  let t0 = Date.now();
+  // HTTP 429 é "devagar", não "fora do ar": a API da Câmara recusa pedidos em rajada (uma pauta de 50 itens dispara
+  // centenas de uma vez). Antes, um 429 já mandava a consulta para as vias do portal, que são mais pobres — em
+  // 08/12/2026 isso escondeu um apensado do Podemos. Agora espera um pouco e tenta de novo, até duas vezes.
+  for (let tentativa = 0; ; tentativa++) {
+    t0 = Date.now();
+    try { res = await fetch(url, _comPrazo(25000)); }
+    catch (e) { if (ehApi && e.name === 'TimeoutError') _apiCamaraForaAte = Date.now() + 60000; throw e; }
+    if (!(ehApi && res.status === 429 && tentativa < 2)) break;
+    await new Promise(ok => setTimeout(ok, 700 * (tentativa + 1) + Math.floor(Math.random() * 400)));
+  }
   // 504 que demora (gateway esperando o serviço caído) também é "fora do ar";
   // 5xx rápido é falha pontual e não para as chamadas seguintes.
   if (!res.ok && ehApi && res.status >= 500 && Date.now() - t0 > 8000) _apiCamaraForaAte = Date.now() + 60000;
