@@ -42,6 +42,43 @@ ok(/FICHA\n\s+identificacao: PL 4675\/2025/.test(tg) && /TESE\n\s+sintese: A pro
   'NTA da extensão (estruturada): a ficha, a tese e as alterações saem como linhas "campo: valor"');
 ok(!/PROMPT SECRETO|RESPOSTA BRUTA|INTEIRO TEOR|1998719|102|completa/.test(tg), '…sem os bastidores da geração (chamadas à IA, inteiro teor, catálogo, duração)');
 ok(Z.textoDaNta({ html, ficha: { identificacao: 'x' } }) === th && Z.textoDaNta(null) === '', 'registro com html vale o html; registro vazio dá texto vazio');
+// 09/12/2026: a exclusão do inteiro teor ("texto", no topo do registro) valia em todos os níveis e derrubava o texto
+// de cada parágrafo da nota; e as referências de evidência, os identificadores e os links iam para a IA.
+const comTexto = { ficha: { identificacao: 'PL 1/2026' }, texto: 'INTEIRO TEOR DA PROPOSIÇÃO',
+  tese: { afirmacoes: [{ id: 'T1', secao: 'sintese', texto: 'A proposição cria a Superintendência Especial.', evidencias: ['F1', 'LV2'] }] },
+  posicoes: [{ ator: 'Instituto Exemplo', o_que_defende: 'Defende prazo maior.', fonte_url: 'https://exemplo.org/nota', fonte_nome: 'Instituto Exemplo' }],
+  alteracoes: [{ dispositivo: 'art. 5º', proposta: 'Inclui o inciso IV.', vigente: 'Art. 5º O Cade é constituído pelos seguintes órgãos. ' + 'Texto longo da lei em vigor. '.repeat(40), trecho: 'IV - Superintendência', urlLei: 'https://lei' }] };
+const tc = Z.textoDaNta(comTexto);
+ok(/texto: A proposição cria a Superintendência Especial\./.test(tc) && !/INTEIRO TEOR/.test(tc), 'o texto de cada parágrafo da nota ENTRA; o inteiro teor da proposição (campo "texto" do topo) continua fora');
+ok(!/F1|LV2|\bT1\b|https?:|exemplo\.org/.test(tc) && /ator: Instituto Exemplo/.test(tc) && /o_que_defende: Defende prazo maior\./.test(tc), 'referências de evidência, identificadores e links ficam fora, em qualquer nível');
+const lv = (tc.match(/vigente: (.*)/) || [])[1] || '';
+ok(lv.length > 100 && lv.length <= 301 && lv.endsWith('…') && /proposta: Inclui o inciso IV\./.test(tc), 'transcrição de lei em vigor entra encurtada (a mensagem cita o dispositivo, não o texto da lei)');
+ok(/^IDENTIFICAÇÃO\n/.test(Z.textoDaNta({ materia: 'PL 1/2026', textoAnalisado: 'PRLP nº 3 de 02/12/2026', ficha: { completa: true, dispositivo: 'x' } })) && /texto analisado: PRLP nº 3 de 02\/12\/2026/.test(Z.textoDaNta({ textoAnalisado: 'PRLP nº 3 de 02/12/2026', ficha: { dispositivo: 'x' } })),
+  'a identificação (matéria, texto analisado, ementa) abre o texto');
+
+// NTA da versão 5 (pe5-html.js): o documento é `doc`, mais o quadro das alterações, a linha do tempo e o bloco do
+// partido. A leitura, a pesquisa e a coleta brutas não são documento: a NTA do PL 4675/2025 dava 260 mil caracteres.
+const v5 = { versao: 5, materia: 'PL 4675/2025', textoAnalisado: 'PRLP nº 3 de 02/12/2026', ementa: 'Altera a Lei nº 12.529, de 2011.',
+  doc: { caminhos: { acompanhar: ['Votação dos destaques'] }, materia: { faz: [{ titulo: 'Dois processos', dispositivos: 'arts. 47-C, 47-E', ev: ['B5', 'J13'], texto: 'O substitutivo abre dois processos em sequência.' }] },
+    abertura: { frase: 'Permite ao Cade designar agentes de relevância sistêmica.', pontos: [{ gravidade: 'alta', titulo: 'Prazo', texto: 'Sem prazo para decidir.' }] } },
+  alteracoes: [{ id: 'A1', dispositivo: 'art. 5º da Lei nº 12.529/2011', muda: 'Inclui a Superintendência Especial.', vigente: 'Art. 5º O Cade é constituído. ' + 'Lei em vigor. '.repeat(60), urlLei: 'https://lei', fonteLei: 'Portal da Câmara', novo: false, tipo: 'altera' },
+    { id: 'A2', dispositivo: 'art. 47-C', muda: 'Cria a designação.', novo: true, tipo: 'acrescenta' }],
+  coleta: { marcos: [{ data: '18/09/2025', orgao: 'MESA', fato: 'Apresentação do PL n. 4675/2025.', iso: '2025-09-18', tipo: 'apresentação' }],
+    partido: { partido: 'PODE', deputados: 27, projetos: [{ id: 2641058, rotulo: 'PL 4374/2026', autores: ['Duda Ramos'], situacao: 'Aguardando Designação de Relator(a)' }] },
+    votacoes: [{ descricao: 'BASTIDOR DA COLETA' }], status: { situacao: 'BASTIDOR DO STATUS' } },
+  leitura: { resumo: 'BASTIDOR DA LEITURA '.repeat(5000) }, pesquisa: { noticias: [{ titulo: 'BASTIDOR DA PESQUISA', fonte_url: 'https://x' }] },
+  chamadas: [{ nome: 'x', prompt: 'BASTIDOR DO PROMPT', resposta: 'BASTIDOR DA RESPOSTA' }], conferencia: { resumo: 'BASTIDOR DA CONFERÊNCIA' }, revisao: { observacoes: ['BASTIDOR DA REVISÃO'] },
+  inventario: { lidos: ['BASTIDOR DO INVENTÁRIO'] }, escolha: { motivo: 'BASTIDOR DA ESCOLHA' }, modelo: 'modelo-x', duracaoMs: 1311754, geradoPor: 'equipe' };
+const t5 = Z.textoDaNta(v5);
+ok(/^IDENTIFICAÇÃO\n\s+materia: PL 4675\/2025\n\s+texto analisado: PRLP nº 3 de 02\/12\/2026\n\s+ementa: Altera a Lei/.test(t5), 'versão 5: abre pela identificação da matéria e do texto analisado');
+ok(/texto: O substitutivo abre dois processos em sequência\./.test(t5) && /dispositivos: arts\. 47-C, 47-E/.test(t5) && /frase: Permite ao Cade/.test(t5) && /- Votação dos destaques/.test(t5)
+  && t5.indexOf('ABERTURA') < t5.indexOf('MATERIA') && t5.indexOf('MATERIA') < t5.indexOf('CAMINHOS'), 'versão 5: entra o documento (`doc`), na ordem de leitura — abertura, matéria… caminhos —, com o texto de cada parágrafo');
+ok(/O QUE MUDA NA LEGISLAÇÃO\n[\s\S]*dispositivo: art\. 5º da Lei nº 12\.529\/2011\n\s+o que o texto faz: Inclui a Superintendência Especial\.\n\s+o que vale hoje: Art\. 5º O Cade é constituído\.[^\n]{50,300}…/.test(t5)
+  && /dispositivo: art\. 47-C\n\s+o que o texto faz: Cria a designação\.\n\s+o que vale hoje: não existe hoje: dispositivo novo/.test(t5), 'versão 5: quadro do que muda na legislação — o dispositivo, o que o texto faz e o que vale hoje (encurtado, ou "dispositivo novo")');
+ok(/TRAMITAÇÃO\n\s+- 18\/09\/2025 · MESA · Apresentação do PL n\. 4675\/2025\./.test(t5) && /O PARTIDO E A MATÉRIA\n[\s\S]*rotulo: PL 4374\/2026/.test(t5) && /- Duda Ramos/.test(t5), 'versão 5: linha do tempo e bloco do partido, como no documento');
+ok(!/BASTIDOR|B5|J13|\bA1\b|2641058|2025-09-18|https?:|Portal da Câmara|modelo-x|1311754/.test(t5), 'versão 5: leitura, pesquisa, coleta bruta, chamadas, conferência, revisão, evidências, identificadores e links ficam FORA');
+ok(t5.length < 3000 && JSON.stringify(v5).length > 100000, `versão 5: um registro de ${JSON.stringify(v5).length} caracteres vira um texto de ${t5.length} — o tamanho segue o documento, não os bastidores`);
+
 
 console.log('== 2. qual PDF dispara sozinho no grupo ==');
 const cab = t => `${t}\nLiderança do Podemos na Câmara dos Deputados\nPL 1/2026 · texto analisado em 08/12/2026\n`;
