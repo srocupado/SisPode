@@ -84,6 +84,8 @@ async function listarArquivos() {
     ...src.filter(f => f.type === 'file' && f.name.endsWith('.js'))
           .map(f => ({ repo: `bot/src/${f.name}`, local: path.join('src', f.name) })),
     { repo: 'pauta-parser.js', local: path.join('..', 'pauta-parser.js') },
+    // as regras da mensagem de WhatsApp (/zap), também na raiz: a extensão usa as mesmas (bot/src/zap.js → ../../zap-comum.js)
+    { repo: 'zap-comum.js', local: path.join('..', 'zap-comum.js') },
   ];
 }
 

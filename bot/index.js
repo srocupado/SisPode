@@ -84,7 +84,7 @@ const TEXTO_AJUDA =
   '/perguntar PL 1234/2026 <pergunta> — pergunta sobre um item da pauta (usa a nota técnica e os documentos da matéria)\n' +
   '/perguntar <pergunta> — pergunta sobre a pauta em geral\n' +
   '/nota PL 1234/2026 — mostra a nota técnica COMO ESTÁ SALVA no painel (texto integral, sem a IA reprocessar)\n' +
-  '/zap PL 1234/2026 — mensagem de WhatsApp sobre o MÉRITO, tirada da nota salva no SisPode (a NTA, se houver; senão a nota técnica). Também vale para PDF de nota técnica: no grupo sai sozinha quando o PDF é das nossas notas; qualquer outro PDF, com a legenda "zap" ou /zap em resposta ao arquivo. Em linguagem natural: "monta o zap do PL 1234/2026" (no grupo, me mencionando)\n' +
+  '/zap PL 1234/2026 — mensagem de WhatsApp sobre o MÉRITO, tirada da nota salva no SisPode (a NTA, se houver; senão a nota técnica). Também vale para PDF de nota técnica: no grupo sai sozinha quando o PDF é das nossas notas; qualquer outro PDF, com a legenda "zap" ou /zap em resposta ao arquivo. Em linguagem natural: "monta o zap do PL 1234/2026" (no grupo, me mencionando). Se a mensagem da nota atual já foi gerada (aqui ou no botão "WhatsApp" do painel), mando a guardada, sem nova chamada de IA; "/zap PL 1234/2026 regerar" gera outra\n' +
   '/comissao <comissão> [data] — pauta de uma COMISSÃO da Câmara (ex.: /comissao CCJ hoje)\n' +
   '/comissoeshoje [data] — quais comissões têm reunião deliberativa\n' +
   '/varrercomissoes [data] — varre as comissões atrás de projetos do Podemos (autoria/relatoria)\n' +
@@ -976,20 +976,31 @@ bot.command('nota', ctx => fluxoNota(ctx, ctx.match));
 const ehPdfDoc = doc => !!doc && (doc.mime_type === 'application/pdf' || /\.pdf$/i.test(doc.file_name || ''));
 const LEGENDA_ZAP = /(^|[^\p{L}\d])\/?zap(?![\p{L}\d])/iu;
 
-/** Da nota (texto) à mensagem no chat: as partes prontas para copiar e, à parte, a fonte e o que conferir. */
-async function enviarZap(ctx, { rotulo, texto, origem }) {
+/**
+ * Da nota (texto) à mensagem no chat: as partes prontas para copiar e, à parte, a fonte e o que conferir.
+ * Com `chave` (proposição): aproveita a mensagem guardada em /mensagens_zap quando é da nota atual — a que o botão
+ * "WhatsApp" do painel gerou, ou a que o próprio bot gerou antes — e, gerando, guarda. `regerar` ignora a guardada.
+ */
+async function enviarZap(ctx, { rotulo, texto, origem, chave = '', tipo = '', regerar = false }) {
   const chaves = revezamento.chaves();
-  if (!chaves.length) return ctx.reply('A mensagem sai nas chaves do modo automático, e o administrador está sem chave de IA (/config).');
   const resp = { reply_parameters: { message_id: ctx.message.message_id, allow_sending_without_reply: true } };
   const aviso = await ctx.reply(`✍️ Montando a mensagem de WhatsApp — ${rotulo}…`, resp).catch(() => null);
   try {
-    const r = await ZAP.mensagemDeMerito({ rotulo, texto }, { chaves });
+    // sem chave de IA, a mensagem guardada ainda pode ser enviada; só a geração depende da chave
+    const r = chave ? await ZAP.mensagemDaProposicao({ chave, rotulo, fonte: { texto, tipo, origem }, regerar, por: nomeDe(ctx) }, { chaves })
+      : await ZAP.mensagemDeMerito({ rotulo, texto }, { chaves });
     for (const parte of r.partes) await ctx.reply(parte);
-    await ctx.reply([`ℹ️ Fonte: ${origem}.`, ZAP.textoAvisos(r)].filter(Boolean).join('\n')).catch(() => {});
-    console.log(`[zap] ${rotulo}: ${r.mensagem.length} caracteres em ${r.partes.length} parte(s), chave de ${r.dono}${r.tentativas > 1 ? ` (${r.tentativas}ª da roda)` : ''}${r.fora.length ? `, ${r.fora.length} número(s) fora da nota` : ''}.`);
+    const dia = iso => { const d = Date.parse(iso || ''); return d ? new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''; };
+    const linhaFonte = r.guardada
+      ? `ℹ️ Mensagem já guardada no SisPode${dia(r.guardada.em) ? `, gerada em ${dia(r.guardada.em)}` : ''}${r.guardada.por ? ` por ${r.guardada.por}` : ''}, a partir da ${origem}. Para gerar outra: /zap ${rotulo} regerar`
+      : `ℹ️ Fonte: ${origem}.${r.naoGuardou ? ' Não consegui guardar a mensagem no SisPode: o próximo pedido vai gerar de novo.' : ''}`;
+    await ctx.reply([linhaFonte, ZAP.textoAvisos(r)].filter(Boolean).join('\n')).catch(() => {});
+    console.log(r.guardada ? `[zap] ${rotulo}: mensagem guardada reaproveitada (${r.mensagem.length} caracteres, sem chamada de IA).`
+      : `[zap] ${rotulo}: ${r.mensagem.length} caracteres em ${r.partes.length} parte(s), chave de ${r.dono}${r.tentativas > 1 ? ` (${r.tentativas}ª da roda)` : ''}${r.fora.length ? `, ${r.fora.length} número(s) fora da nota` : ''}${chave ? (r.naoGuardou ? `, NÃO guardada (${r.naoGuardou})` : ', guardada') : ''}.`);
   } catch (e) {
     console.error('/zap falhou:', e);
-    await ctx.reply(`Não consegui montar a mensagem de ${rotulo}: ${e.message}`, resp).catch(() => {});
+    const semChave = /sem chave de IA/.test(e.message || '');
+    await ctx.reply(semChave ? 'A mensagem sai nas chaves do modo automático, e o administrador está sem chave de IA (/config).' : `Não consegui montar a mensagem de ${rotulo}: ${e.message}`, resp).catch(() => {});
   } finally {
     if (aviso) ctx.api.deleteMessage(ctx.chat.id, aviso.message_id).catch(() => {});
   }
@@ -1042,7 +1053,9 @@ async function cmdZap(ctx, arg) {
   if (!fonte) {
     return ctx.reply(`${rotulo} não tem nota salva no SisPode, e a mensagem sai da nota. Gere a nota antes: /analisar (itens da pauta), /avulsa ${rotulo} (fora da pauta) ou pelo painel.`);
   }
-  return enviarZap(ctx, { rotulo, texto: fonte.texto, origem: fonte.origem });
+  // "regerar" (ou "de novo") no pedido: não aproveita a mensagem guardada
+  const regerar = /(?<![\p{L}])(regerar|regere|gerar\s+de\s+novo|gere\s+de\s+novo|de\s+novo|outra)(?![\p{L}])/iu.test(String(arg || ''));
+  return enviarZap(ctx, { rotulo, texto: fonte.texto, origem: fonte.origem, chave, tipo: fonte.tipo, regerar });
 }
 bot.command('zap', ctx => cmdZap(ctx, ctx.match));
 

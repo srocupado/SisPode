@@ -149,7 +149,7 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
 
   console.log('== 9. ligações no bot ==');
   ok(/bot\.command\('zap', ctx => cmdZap\(ctx, ctx\.match\)\)/.test(INDEX) && /\{ command: 'zap',/.test(INDEX) && /'\/zap PL 1234\/2026 — mensagem de WhatsApp sobre o MÉRITO/.test(INDEX), 'comando /zap registrado, no menu e na ajuda');
-  ok(/const chaves = revezamento\.chaves\(\);[\s\S]{0,400}ZAP\.mensagemDeMerito\(\{ rotulo, texto \}, \{ chaves \}\)/.test(INDEX), 'a mensagem sai nas chaves do revezamento do modo automático');
+  ok(/const chaves = revezamento\.chaves\(\);[\s\S]{0,900}ZAP\.mensagemDaProposicao\(\{ chave, rotulo, fonte: \{ texto, tipo, origem \}, regerar, por: nomeDe\(ctx\) \}, \{ chaves \}\)\s*\n\s*: await ZAP\.mensagemDeMerito\(\{ rotulo, texto \}, \{ chaves \}\)/.test(INDEX), 'a mensagem sai nas chaves do revezamento do modo automático (proposição: com a mensagem guardada; PDF: sempre gerada)');
   const grupo = INDEX.slice(INDEX.indexOf('async function pautaPdfNoGrupo'), INDEX.indexOf('const ehPautaReconhecida'));
   ok(/isAutorizado\(ctx\.from\?\.id\)/.test(grupo) && grupo.indexOf('ZAP.ehNotaDaCasa(texto)') > 0 && grupo.indexOf('ZAP.ehNotaDaCasa(texto)') < grupo.indexOf('if (!auto) return;') && grupo.indexOf('if (!auto) return;') < grupo.indexOf('parsearPauta(texto)'),
     'PDF no grupo: a nota técnica é reconhecida antes da rotina de pauta, com o modo automático ligado ou não, e só de usuário autorizado');
@@ -160,7 +160,7 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
   ok(/const respondido = ctx\.message\.reply_to_message && ctx\.message\.reply_to_message\.document;\s*\n\s*if \(!ref && ehPdfDoc\(respondido\)\) return zapDoPdf\(ctx, respondido\);/.test(INDEX), '/zap em resposta a um PDF usa o arquivo respondido — salvo se o pedido cita a proposição (no grupo, o texto livre responde a uma mensagem do bot, que pode ser o PDF da pauta)');
   ok(/if \(!ZAP\.textoLegivel\(texto\)\) \{\s*\n\s*return ctx\.reply\('Não consegui ler o texto desse PDF/.test(INDEX), 'PDF ilegível: o bot diz que não leu');
   ok(/não tem nota salva no SisPode, e a mensagem sai da nota\. Gere a nota antes: \/analisar/.test(INDEX), 'proposição sem nota: o bot avisa e aponta como gerar');
-  ok(/for \(const parte of r\.partes\) await ctx\.reply\(parte\);\s*\n\s*await ctx\.reply\(\[`ℹ️ Fonte: \$\{origem\}\.`, ZAP\.textoAvisos\(r\)\]/.test(INDEX), 'a mensagem vai sozinha, pronta para copiar; a fonte e os avisos vão em mensagem à parte');
+  ok(/for \(const parte of r\.partes\) await ctx\.reply\(parte\);/.test(INDEX) && /await ctx\.reply\(\[linhaFonte, ZAP\.textoAvisos\(r\)\]\.filter\(Boolean\)\.join\('\\n'\)\)/.test(INDEX) && /: `ℹ️ Fonte: \$\{origem\}\./.test(INDEX), 'a mensagem vai sozinha, pronta para copiar; a fonte e os avisos vão em mensagem à parte');
   const priv = INDEX.slice(INDEX.indexOf("bot.on('message:document'"), INDEX.indexOf("bot.on('message:document'") + 2500);
   ok(/if \(!paraAvulsa && \(LEGENDA_ZAP\.test\(ctx\.message\.caption \|\| ''\) \|\| ZAP\.ehNotaDaCasa\(texto\)\)\) return zapDoPdf\(ctx, doc, texto\);/.test(priv) && priv.indexOf('zapDoPdf') < priv.indexOf('const parsed = parsearPauta(texto)'),
     'no privado: PDF de nota (ou com a legenda) vira mensagem antes de ser tratado como pauta; o PDF do /avulsa segue como era');
@@ -180,6 +180,44 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
   ok(/- "zap" \{"pergunta":"PL 1234\/2026"\}: montar a MENSAGEM DE WHATSAPP sobre o mérito/.test(AG) && /'nota_avulsa', 'zap', 'exportar', 'ajuda'\]/.test(AG)
     && /case 'zap':\s+return cmdZap\(ctx, String\(decisao\.argumentos\.pergunta \|\| ''\)\);/.test(INDEX), 'frase que o código não reconhece: o agente conhece a ação "zap" e a despacha para a mesma rotina');
   ok(/Em linguagem natural: "monta o zap do PL 1234\/2026" \(no grupo, me mencionando\)/.test(INDEX), 'a ajuda explica o uso em linguagem natural');
+
+  console.log('== 11. a mensagem guardada (a do botão "WhatsApp" do painel) ==');
+  // O botão do cartão guarda a mensagem em /mensagens_zap/{chave} com o carimbo da nota. O /zap aproveita.
+  const fonteP = { texto: NOTA, tipo: 'nota', origem: 'nota técnica salva no SisPode (08/12/2026)' };
+  const carimboP = Z.carimboDaFonte(NOTA);
+  const bancoMsg = { '/mensagens_zap/PEC-26-2026': { texto: MSG, carimbo: carimboP, fonte: 'nota', geradoEm: '2026-12-09T13:20:00.000Z', geradoPor: 'Pedro Ribeiro', modelo: 'm1' } };
+  const gravadas = [];
+  let chamadas = 0;
+  const cfgP = { chaves, chamar: async () => { chamadas++; return MSG.replace('Ajuste fiscal', 'Ajuste fiscal (nova)'); },
+    fbGet: async p => bancoMsg[p] || null, fbPut: async (p, v) => { gravadas.push(p); bancoMsg[p] = v; return v; } };
+  Z.reiniciarRoda();   // a primeira geração deste bloco sai na chave do administrador (modelo m1)
+  const g1 = await Z.mensagemDaProposicao({ chave: 'PEC-26-2026', rotulo: 'PEC 26/2026', fonte: fonteP, por: 'Vinicius L' }, cfgP);
+  ok(chamadas === 0 && gravadas.length === 0 && g1.mensagem === MSG && g1.partes.length === 1 && g1.guardada && g1.guardada.por === 'Pedro Ribeiro' && g1.guardada.em === '2026-12-09T13:20:00.000Z',
+    'há mensagem guardada da MESMA nota: o bot manda essa, sem chamar a IA — o grupo recebe o texto que o analista copiou no painel');
+  const g0 = await Z.mensagemDaProposicao({ chave: 'PEC-26-2026', rotulo: 'PEC 26/2026', fonte: fonteP }, { ...cfgP, chaves: [] });
+  ok(g0.mensagem === MSG && chamadas === 0, 'a guardada sai mesmo sem chave de IA no revezamento (só a geração depende de chave)');
+  const g2 = await Z.mensagemDaProposicao({ chave: 'PEC-26-2026', rotulo: 'PEC 26/2026', fonte: { ...fonteP, texto: NOTA + '\nParágrafo novo, com prazo de 45 dias.' }, por: 'Vinicius L' }, cfgP);
+  const regP = bancoMsg['/mensagens_zap/PEC-26-2026'];
+  ok(chamadas === 1 && g2.guardada === null && /\(nova\)/.test(g2.mensagem) && gravadas.join() === '/mensagens_zap/PEC-26-2026' && regP.texto === g2.mensagem && regP.carimbo !== carimboP,
+    'a nota mudou (carimbo diferente): gera de novo e guarda a nova no lugar da antiga');
+  ok(regP.fonte === 'nota' && regP.geradoPor === 'Vinicius L (bot)' && regP.modelo === 'm1' && /^\d{4}-\d{2}-\d{2}T/.test(regP.geradoEm) && regP.origem === fonteP.origem && !('fora' in regP),
+    'o registro do bot tem o mesmo formato do registro do painel: mensagem, carimbo, fonte, quem pediu, quando e modelo');
+  const g3 = await Z.mensagemDaProposicao({ chave: 'PEC-26-2026', rotulo: 'PEC 26/2026', fonte: { ...fonteP, texto: NOTA + '\nParágrafo novo, com prazo de 45 dias.' }, regerar: true }, cfgP);
+  ok(chamadas === 2 && g3.guardada === null && gravadas.length === 2 && bancoMsg['/mensagens_zap/PEC-26-2026'].geradoPor === 'bot', '"regerar": gera outra mesmo havendo guardada da mesma nota');
+  const g4 = await Z.mensagemDaProposicao({ chave: 'PL-9-2026', rotulo: 'PL 9/2026', fonte: fonteP }, { ...cfgP, chamar: async () => MSG + '\n• Prazo de 999 dias' });
+  ok(g4.fora.join() === '999' && bancoMsg['/mensagens_zap/PL-9-2026'].fora.join() === '999', 'sem mensagem guardada: gera e guarda, com a lista do que conferir');
+  const g5 = await Z.mensagemDaProposicao({ chave: 'PL-9-2026', rotulo: 'PL 9/2026', fonte: fonteP }, cfgP);
+  ok(g5.guardada && g5.fora.join() === '999' && /este número não está na nota: 999\./.test(Z.textoAvisos(g5)), 'a guardada com número a conferir sai de novo com o aviso');
+  const g6 = await Z.mensagemDaProposicao({ chave: 'PL-8-2026', rotulo: 'PL 8/2026', fonte: fonteP }, { ...cfgP, fbGet: async () => { throw new Error('Firebase GET 503'); }, fbPut: async () => { throw new Error('Firebase PUT 503'); } });
+  ok(g6.guardada === null && g6.mensagem && /503/.test(g6.naoGuardou), 'banco fora do ar: gera assim mesmo e diz que não conseguiu guardar');
+  const semC = INDEX.slice(INDEX.indexOf('async function enviarZap'), INDEX.indexOf('/** O texto de um PDF que está no Telegram'));
+  ok(/Mensagem já guardada no SisPode/.test(semC) && /Para gerar outra: \/zap \$\{rotulo\} regerar/.test(semC) && /return enviarZap\(ctx, \{ rotulo, texto: fonte\.texto, origem: fonte\.origem, chave, tipo: fonte\.tipo, regerar \}\);/.test(INDEX),
+    'no chat: a linha da fonte diz que a mensagem já estava guardada, por quem e quando, e como gerar outra');
+  ok(/return enviarZap\(ctx, \{ rotulo: nome\.replace\(\/\\\.pdf\$\/i, ''\), texto, origem: `PDF /.test(INDEX) && !/zapDoPdf[\s\S]{0,900}chave:/.test(INDEX.slice(INDEX.indexOf('async function zapDoPdf'), INDEX.indexOf('async function cmdZap'))),
+    'mensagem tirada de PDF não usa nem grava a guardada (não há chave de proposição)');
+  const RG = /(?<![\p{L}])(regerar|regere|gerar\s+de\s+novo|gere\s+de\s+novo|de\s+novo|outra)(?![\p{L}])/iu;
+  ok(['PL 1922/2022 regerar', 'monta de novo o zap do PL 1922/2022', 'gera outra do PL 1/2026'].every(x => RG.test(x)) && !['PL 1922/2022', 'monta o zap do PL 1922/2022', 'zap da renovação do PL 1/2026'].some(x => RG.test(x)),
+    '"regerar", "de novo" ou "outra" no pedido valem como gerar de novo; pedido comum aproveita a guardada');
 
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');
   process.exit(falhas ? 1 : 0);
