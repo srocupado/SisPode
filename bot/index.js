@@ -84,7 +84,7 @@ const TEXTO_AJUDA =
   '/perguntar PL 1234/2026 <pergunta> — pergunta sobre um item da pauta (usa a nota técnica e os documentos da matéria)\n' +
   '/perguntar <pergunta> — pergunta sobre a pauta em geral\n' +
   '/nota PL 1234/2026 — mostra a nota técnica COMO ESTÁ SALVA no painel (texto integral, sem a IA reprocessar)\n' +
-  '/zap PL 1234/2026 — mensagem de WhatsApp sobre o MÉRITO, tirada da nota salva no SisPode (a NTA, se houver; senão a nota técnica). Também vale para PDF de nota técnica: no grupo sai sozinha quando o PDF é das nossas notas; qualquer outro PDF, com a legenda "zap" ou /zap em resposta ao arquivo\n' +
+  '/zap PL 1234/2026 — mensagem de WhatsApp sobre o MÉRITO, tirada da nota salva no SisPode (a NTA, se houver; senão a nota técnica). Também vale para PDF de nota técnica: no grupo sai sozinha quando o PDF é das nossas notas; qualquer outro PDF, com a legenda "zap" ou /zap em resposta ao arquivo. Em linguagem natural: "monta o zap do PL 1234/2026" (no grupo, me mencionando)\n' +
   '/comissao <comissão> [data] — pauta de uma COMISSÃO da Câmara (ex.: /comissao CCJ hoje)\n' +
   '/comissoeshoje [data] — quais comissões têm reunião deliberativa\n' +
   '/varrercomissoes [data] — varre as comissões atrás de projetos do Podemos (autoria/relatoria)\n' +
@@ -1017,10 +1017,11 @@ async function zapDoPdf(ctx, doc, texto = null) {
 }
 
 async function cmdZap(ctx, arg) {
-  // em resposta a um PDF: a nota é o arquivo
-  const respondido = ctx.message.reply_to_message && ctx.message.reply_to_message.document;
-  if (ehPdfDoc(respondido)) return zapDoPdf(ctx, respondido);
   const ref = extrairRefProposicao(arg || '');
+  // Em resposta a um PDF, sem citar proposição: a nota é o arquivo. Com a proposição citada vale ela — no grupo,
+  // quem fala com o bot em texto livre responde a uma mensagem dele, que pode ser um PDF (a pauta, por exemplo).
+  const respondido = ctx.message.reply_to_message && ctx.message.reply_to_message.document;
+  if (!ref && ehPdfDoc(respondido)) return zapDoPdf(ctx, respondido);
   let chave = '', rotulo = '';
   if (ref) {
     rotulo = `${ref.sigla} ${ref.numero}/${ref.ano}`;
@@ -2393,6 +2394,7 @@ async function executarDecisao(ctx, decisao) {
     case 'faltam_votar':       return responderFaltantes(ctx, { textoLivre: true });
     case 'analisar':           return cmdAnalisar(ctx);   // tem confirmação própria (custo de IA)
     case 'nota_avulsa':        return cmdAvulsa(ctx, { entrada: entradaDoTexto(String(decisao.argumentos.pergunta || '')) });   // idem
+    case 'zap':                return cmdZap(ctx, String(decisao.argumentos.pergunta || ''));
     case 'digest':             return cmdDigest(ctx);
     case 'exportar':           return cmdExportar(ctx);
     case 'ajuda':              return ctx.reply(TEXTO_AJUDA);
@@ -2450,6 +2452,8 @@ async function tratarLinguagemNatural(ctx, texto) {
   // Pedido de nota avulsa em texto livre ou por voz: reconhecido pelo código, antes da conversa com a IA.
   const avulsa = pedidoDeAvulsa(texto);
   if (avulsa) return cmdAvulsa(ctx, avulsa);
+  // Idem a mensagem de WhatsApp ("monta o zap do PL 1922/2022"): não gasta a chave de quem pede com a interpretação.
+  if (ZAP.pedidoDeZap(texto)) return cmdZap(ctx, texto);
   const perfil = getPerfil(ctx.from.id);
   if (!perfil?.apiKey) {
     return ctx.reply(

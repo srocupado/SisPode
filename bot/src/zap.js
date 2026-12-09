@@ -18,7 +18,7 @@
 
 const { fbGet, fbQuery } = require('./firebase');
 const { chamarIAtexto } = require('./ia');
-const { carregarAnaliseMaisRecente } = require('./perguntar');
+const { carregarAnaliseMaisRecente, extrairRefProposicao } = require('./perguntar');
 
 const ASSINATURA = '_Assessoria Técnica da Liderança do Podemos_';
 const MAX_FONTE = 150000;      // caracteres da nota que vão à IA (uma NTA de 30 páginas tem cerca de 70 mil)
@@ -94,6 +94,25 @@ function textoLegivel(texto) {
   if (letras < 400) return false;
   const comuns = (t.toLowerCase().match(/(?<![\p{L}])(de|da|do|que|para|com|não|os|em|ao|se)(?![\p{L}])/gu) || []).length;
   return comuns >= letras / 150;
+}
+
+// ---------- Pedido em texto livre ----------
+
+const RE_ZAP = /(?<![\p{L}\d])zap(?![\p{L}\d])/iu;
+const RE_MSG_WHATS = /(?<![\p{L}])(mensagem|msg|texto|resumo)\s+(?:d[eo]|para\s+o|para|pr[ao])\s+(whats\s*app|whats|wpp|zap)(?![\p{L}])/iu;
+const RE_PEDE = /(?<![\p{L}])(mont[ae]r?|fa[zç]a?|fazer|ger[ae]r?|cri[ae]r?|prepar[ae]r?|escrev[ae]r?|redij[ae]|redigir|mand[ae]r?|envi[ae]r?|quero|queria|preciso|precisamos|solt[ae]r?|sai|sair)(?![\p{L}])/iu;
+/**
+ * "monta o zap do PL 1922/2022", "faz a mensagem de WhatsApp do PLP 42 de 2023": pedido da mensagem em texto
+ * livre, reconhecido pelo código (sem gastar a chave de quem pede com a interpretação da frase).
+ * → { temRef } ou null. Vale quando a frase fala em "zap" ou em mensagem/texto/resumo de WhatsApp E traz a
+ * proposição ou um verbo de pedido; "me chama no zap" e "qual o WhatsApp do líder?" não são pedido.
+ */
+function pedidoDeZap(texto) {
+  const t = String(texto || '');
+  if (!RE_ZAP.test(t) && !RE_MSG_WHATS.test(t)) return null;
+  const temRef = !!extrairRefProposicao(t);
+  if (!temRef && !(RE_PEDE.test(t) && (RE_MSG_WHATS.test(t) || /(?<![\p{L}])(o|um|esse|este)\s+zap(?![\p{L}\d])/iu.test(t)))) return null;
+  return { temRef };
 }
 
 // ---------- Prompt ----------
@@ -314,5 +333,5 @@ function textoAvisos(r) {
 
 module.exports = {
   ASSINATURA, MAX_FONTE, htmlParaTexto, textoDaNtaGerada, textoDaNta, ehNotaDaCasa, textoLegivel, montarPrompt, limparMensagem,
-  fatiarPorBlocos, numerosFora, canonico, gerarComRoda, reiniciarRoda, fonteDaProposicao, mensagemDeMerito, textoAvisos,
+  fatiarPorBlocos, numerosFora, canonico, gerarComRoda, reiniciarRoda, fonteDaProposicao, pedidoDeZap, mensagemDeMerito, textoAvisos,
 };

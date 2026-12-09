@@ -157,13 +157,29 @@ console.log('== 6. chaves do modo automático, em rodízio ==');
   const LEG = /(^|[^\p{L}\d])\/?zap(?![\p{L}\d])/iu;
   ok(/const LEGENDA_ZAP = \/\(\^\|\[\^\\p\{L\}\\d\]\)\\\/\?zap\(\?!\[\\p\{L\}\\d\]\)\/iu;/.test(INDEX) && ['zap', 'ZAP', '/zap', 'faz o zap dessa nota', 'zap, por favor'].every(t => LEG.test(t)) && !['', 'zapata', 'whatszap', 'nota técnica'].some(t => LEG.test(t)),
     'a legenda vale como palavra inteira ("zap", "/zap"), não dentro de outra palavra');
-  ok(/const respondido = ctx\.message\.reply_to_message && ctx\.message\.reply_to_message\.document;\s*\n\s*if \(ehPdfDoc\(respondido\)\) return zapDoPdf\(ctx, respondido\);/.test(INDEX), '/zap em resposta a um PDF usa o arquivo respondido');
+  ok(/const respondido = ctx\.message\.reply_to_message && ctx\.message\.reply_to_message\.document;\s*\n\s*if \(!ref && ehPdfDoc\(respondido\)\) return zapDoPdf\(ctx, respondido\);/.test(INDEX), '/zap em resposta a um PDF usa o arquivo respondido — salvo se o pedido cita a proposição (no grupo, o texto livre responde a uma mensagem do bot, que pode ser o PDF da pauta)');
   ok(/if \(!ZAP\.textoLegivel\(texto\)\) \{\s*\n\s*return ctx\.reply\('Não consegui ler o texto desse PDF/.test(INDEX), 'PDF ilegível: o bot diz que não leu');
   ok(/não tem nota salva no SisPode, e a mensagem sai da nota\. Gere a nota antes: \/analisar/.test(INDEX), 'proposição sem nota: o bot avisa e aponta como gerar');
   ok(/for \(const parte of r\.partes\) await ctx\.reply\(parte\);\s*\n\s*await ctx\.reply\(\[`ℹ️ Fonte: \$\{origem\}\.`, ZAP\.textoAvisos\(r\)\]/.test(INDEX), 'a mensagem vai sozinha, pronta para copiar; a fonte e os avisos vão em mensagem à parte');
   const priv = INDEX.slice(INDEX.indexOf("bot.on('message:document'"), INDEX.indexOf("bot.on('message:document'") + 2500);
   ok(/if \(!paraAvulsa && \(LEGENDA_ZAP\.test\(ctx\.message\.caption \|\| ''\) \|\| ZAP\.ehNotaDaCasa\(texto\)\)\) return zapDoPdf\(ctx, doc, texto\);/.test(priv) && priv.indexOf('zapDoPdf') < priv.indexOf('const parsed = parsearPauta(texto)'),
     'no privado: PDF de nota (ou com a legenda) vira mensagem antes de ser tratado como pauta; o PDF do /avulsa segue como era');
+
+  console.log('== 10. pedido em linguagem natural ==');
+  const AG = fs.readFileSync(path.join(RAIZ, 'bot', 'src', 'agente.js'), 'utf8');
+  const pede = ['monta o zap do PL 1922/2022', 'faz a mensagem de WhatsApp do PLP 42 de 2023', 'zap PL 1922/2022', 'gera a msg pro whats do projeto de lei 1922 de 2022',
+    'quero o texto para o WhatsApp da PEC 26/2026', 'Zap do PL 4675/2025, por favor', 'resumo pro zap do PL 2427/2026'];
+  ok(pede.every(f => { const p = Z.pedidoDeZap(f); return p && p.temRef; }), '"monta o zap do PL 1922/2022", "faz a mensagem de WhatsApp do PLP 42 de 2023", "resumo pro zap do PL…": pedido, com a proposição');
+  ok(['faz o zap', 'monta um zap disso', 'preciso da mensagem de whatsapp'].every(f => { const p = Z.pedidoDeZap(f); return p && !p.temRef; }), 'pedido sem proposição ("faz o zap"): é pedido — o bot usa o item da conversa ou pergunta qual');
+  ok(!['me chama no zap', 'qual o WhatsApp do líder?', 'manda no whatsapp do deputado a pauta', 'qual a nota do PL 1234/2025?', 'o zap caiu de novo', 'zapata votou?',
+    'a mensagem de whatsapp do líder chegou?', 'quem falta votar?', 'PL 1922/2022 teve apensado acolhido?', ''].some(f => Z.pedidoDeZap(f)),
+    '"me chama no zap", "qual o WhatsApp do líder?", "o zap caiu de novo" e perguntas comuns sobre proposição NÃO são pedido');
+  ok(/if \(ZAP\.pedidoDeZap\(texto\)\) return cmdZap\(ctx, texto\);/.test(INDEX) && INDEX.indexOf('if (ZAP.pedidoDeZap(texto)) return cmdZap(ctx, texto);') < INDEX.indexOf('await conversar({ userId: ctx.from.id, perfil, texto')
+    && INDEX.indexOf('if (ZAP.pedidoDeZap(texto)) return cmdZap(ctx, texto);') < INDEX.indexOf("'Entendo linguagem natural, mas para isso preciso da sua chave de IA"),
+    'o pedido é atendido pelo código, antes da conversa com a IA — não gasta nem exige a chave de quem pede');
+  ok(/- "zap" \{"pergunta":"PL 1234\/2026"\}: montar a MENSAGEM DE WHATSAPP sobre o mérito/.test(AG) && /'nota_avulsa', 'zap', 'exportar', 'ajuda'\]/.test(AG)
+    && /case 'zap':\s+return cmdZap\(ctx, String\(decisao\.argumentos\.pergunta \|\| ''\)\);/.test(INDEX), 'frase que o código não reconhece: o agente conhece a ação "zap" e a despacha para a mesma rotina');
+  ok(/Em linguagem natural: "monta o zap do PL 1234\/2026" \(no grupo, me mencionando\)/.test(INDEX), 'a ajuda explica o uso em linguagem natural');
 
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo certo.');
   process.exit(falhas ? 1 : 0);
