@@ -1055,14 +1055,18 @@ function avisosConferenciaHtml(x) {
 }
 
 // ---------- RAZÕES DO VETO (PDF da Mensagem) ----------
-async function extrairTextoPdf(arrayBuffer) {
+/** O texto de cada página do PDF, na ordem (a página sem texto vem vazia). */
+async function extrairPaginasPdf(arrayBuffer) {
   const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  let txt = '';
+  const paginas = [];
   for (let i = 1; i <= pdf.numPages; i++) {
     const tc = await (await pdf.getPage(i)).getTextContent();
-    txt += tc.items.map(it => it.str).join(' ') + '\n';
+    paginas.push(tc.items.map(it => it.str).join(' ').replace(/[ \t]{2,}/g, ' ').trim());
   }
-  return txt.replace(/[ \t]{2,}/g, ' ').trim();
+  return paginas;
+}
+async function extrairTextoPdf(arrayBuffer) {
+  return (await extrairPaginasPdf(arrayBuffer)).join('\n').trim();
 }
 
 async function garantirRazoesTexto(veto) {
@@ -2465,7 +2469,7 @@ function acharParecer(doc) {
   // Preferência decrescente de conteúdo de mérito.
   const criterios = [
     t => /parecer de plen[áa]rio/.test(t),
-    t => /\bparecer\b/.test(t),
+    t => /\bparecer\b|\bpar \d+\/\d{4}\b/.test(t),   // "PAR 63/2026 - Relatório Geral": o parecer da comissão
     t => /relat[óo]rio/.test(t),
     t => /nota informativa|nota t[ée]cnica/.test(t),
     t => /projeto de lei|^pln\b|texto inicial|avulso/.test(t),
@@ -2483,7 +2487,7 @@ function acharParecer(doc) {
 function naturezaDocPln(rotulo) {
   const t = String(rotulo || '').toLowerCase();
   if (/parecer de plen[áa]rio/.test(t)) return 'O documento é PARECER DE PLENÁRIO: proferido em Plenário pelo(a) relator(a), em nome da CMO, porque a comissão não votou a matéria. Escreva "o(a) relator(a), em Plenário, pela CMO, …" — nunca "a CMO aprovou".';
-  if (/\bparecer\b/.test(t)) return 'O documento é um PARECER. Diga que a CMO o aprovou SOMENTE se o próprio documento declarar a aprovação; caso contrário, atribua a conclusão ao(à) relator(a).';
+  if (/\bparecer\b|\bpar \d+\/\d{4}\b/.test(t)) return 'O documento é um PARECER. Diga que a CMO o aprovou SOMENTE se o próprio documento declarar a aprovação; caso contrário, atribua a conclusão ao(à) relator(a).';
   if (/relat[óo]rio/.test(t)) return 'O documento é o RELATÓRIO do(a) relator(a), ainda não votado: trate tudo como PROPOSTA do(a) relator(a) ("o relator propõe") — nunca como decisão da CMO.';
   if (/nota (informativa|t[ée]cnica)/.test(t)) return 'O documento é NOTA TÉCNICA/INFORMATIVA de consultoria, não parecer: não atribua posição a relator(a) nem à CMO.';
   if (/projeto|texto inicial|avulso|^pln\b/.test(t)) return 'O documento é o TEXTO DO PROJETO (não há parecer anexado): descreva o que o projeto propõe, sem atribuir posição a relator(a) nem à CMO.';
@@ -2581,6 +2585,97 @@ async function importarPauta(url) {
 }
 
 // ---------- Análise de PLN/MPV por IA (lê o Parecer de Plenário) ----------
+// ============================================================
+//  DOCUMENTO GRANDE DEMAIS PARA IR COMO PDF
+// ============================================================
+// O parecer da CMO ao PLDO 2027 (PAR 63/2026, PLN 2/2026) tem 792 páginas: 28 de relatório e voto, o texto do
+// substitutivo, os anexos, as listas de emendas, duas complementações de voto, o texto final e a página da
+// conclusão. A API da Anthropic aceita 600 páginas de PDF por requisição (100 nos modelos de janela menor), a da
+// OpenAI 100 e a do Gemini 1.000 — e a análise do PLN, um resumo de um ou dois parágrafos, não saía (10/12/2026).
+//
+// Quando o PDF não cabe, vai o TEXTO das páginas de mérito: a abertura (relatório e voto, até começar o texto
+// normativo), as complementações de voto e a página em que a comissão declara o que aprovou. O texto normativo e os
+// anexos ficam de fora, e isso é REGISTRADO na análise (quais páginas foram lidas, de quantas), em vez de suposto.
+const LIMITE_PDF_BYTES_CN = 12 * 1024 * 1024;     // ~16 MB depois do base64 (o mesmo teto do módulo de Orçamento)
+const RECORTE_MAX_CHARS = 400000;                 // ~100 mil tokens
+const RECORTE_ABERTURA_CHARS = 250000, RECORTE_COMPL_CHARS = 120000, RECORTE_COMPL_PAGINAS = 25;
+
+function limitePaginasPdf(provedor, modelo) {
+  if (provedor === 'openai') return 100;
+  if (provedor === 'anthropic') return /claude-(?:fable|mythos)|opus-(?:4-[6-9]|[5-9])|sonnet-(?:4-[6-9]|[5-9])|haiku-(?:5-5|[6-9])/.test(String(modelo || 'claude-sonnet-4-6')) ? 600 : 100;
+  return 1000;
+}
+/** Por que o PDF não pode ir como arquivo ('' quando pode). */
+function motivoDoRecorte({ paginas = 0, bytes = 0, provedor = '', modelo = '' } = {}) {
+  const lim = limitePaginasPdf(provedor, modelo), m = [];
+  if (paginas > lim) m.push(`o documento tem ${paginas} páginas e este provedor aceita no máximo ${lim} por arquivo`);
+  if (bytes > LIMITE_PDF_BYTES_CN) m.push(`o PDF tem ${(bytes / 1048576).toFixed(1).replace('.', ',')} MB, acima do limite de envio`);
+  return m.join('; ');
+}
+/** "1-29, 454-467 e 792" a partir de [1,2,…,29,454,…]. */
+function faixasDePaginas(nums) {
+  const f = []; let ini = null, ant = null;
+  for (const n of [...new Set(nums)].sort((a, b) => a - b)) {
+    if (ant !== null && n === ant + 1) { ant = n; continue; }
+    if (ini !== null) f.push(ini === ant ? `${ini}` : `${ini}-${ant}`);
+    ini = ant = n;
+  }
+  if (ini !== null) f.push(ini === ant ? `${ini}` : `${ini}-${ant}`);
+  return f.length > 1 ? `${f.slice(0, -1).join(', ')} e ${f.at(-1)}` : (f[0] || '');
+}
+/**
+ * As páginas de mérito de um parecer grande. Recebe o texto de cada página; não lê nem baixa nada (testável sem rede).
+ * Os marcadores são os títulos em CAIXA ALTA — "COMPLEMENTAÇÃO DE VOTO", "ANEXO I" — e a fórmula "O Congresso Nacional
+ * decreta"; a mesma palavra em minúscula no meio de um parágrafo é menção, não título.
+ */
+function recortarPaginasPln(paginas = []) {
+  const n = paginas.length, P = i => String(paginas[i] || '');
+  const normativo = i => /\bCONGRESSO\s+NACIONAL\s+decreta\b/i.test(P(i));
+  const anexo = i => /(?:^|\s)(?:ANEXO\s+I|SUBSTITUTIVO)(?=\s|$)/.test(P(i));
+  const escolhidas = new Set();
+  // 1. a abertura: da capa até a página em que começa o texto normativo ou o primeiro anexo (ela entra: o voto costuma
+  //    terminar nela). Sem marcador, vai o que couber.
+  let fim = -1;
+  for (let i = 1; i < n; i++) if (normativo(i) || anexo(i)) { fim = i; break; }
+  let soma = 0;
+  for (let i = 0; i < n && (fim < 0 || i <= fim); i++) {
+    if (soma + P(i).length > RECORTE_ABERTURA_CHARS && escolhidas.size) break;
+    escolhidas.add(i); soma += P(i).length;
+  }
+  const fimAbertura = Math.max(...escolhidas, 0);
+  // 2. complementações de voto, adendos e erratas: da página do título até a véspera do texto normativo seguinte
+  let somaC = 0;
+  for (let i = fimAbertura + 1; i < n; i++) {
+    if (escolhidas.has(i) || !/\bCOMPLEMENTA[ÇC][ÃA]O\s+D[EO]\s+VOTO\b|\bADENDO\b|\bERRATA\b/.test(P(i))) continue;
+    for (let j = i, k = 0; j < n && k < RECORTE_COMPL_PAGINAS && !(j > i && normativo(j)); j++, k++) {
+      if (somaC + P(j).length > RECORTE_COMPL_CHARS) break;
+      if (!escolhidas.has(j)) { escolhidas.add(j); somaC += P(j).length; }
+    }
+  }
+  // 3. a decisão: a página final em que a comissão declara o que aprovou ou rejeitou
+  for (let i = Math.max(fimAbertura + 1, n - 2); i < n; i++) if (/\b(?:APROVOU|REJEITOU)\b/.test(P(i))) escolhidas.add(i);
+  // teto geral: sai primeiro o fim da abertura
+  const ordem = [...escolhidas].sort((a, b) => a - b);
+  let total = ordem.reduce((t, i) => t + P(i).length, 0);
+  for (let i = fimAbertura; total > RECORTE_MAX_CHARS && i > 0; i--) if (escolhidas.delete(i)) total -= P(i).length;
+  const idx = [...escolhidas].sort((a, b) => a - b).filter(i => P(i).trim());
+  return { paginas: idx.map(i => i + 1), faixas: faixasDePaginas(idx.map(i => i + 1)), total: n,
+    texto: idx.map(i => `[página ${i + 1}]\n${P(i)}`).join('\n\n') };
+}
+/** O erro do provedor é de tamanho (páginas, bytes, janela de contexto)? Só nesse caso vale tentar de novo em texto. */
+function erroDeTamanhoIA(e) {
+  return /\bpages?\b|p[áa]ginas?|too (?:large|long|many)|exceed|maximum|context (?:window|length)|\btokens?\b|payload|request size|\b413\b/i.test(String(e?.message || e || ''));
+}
+function promptPLNemTexto(pln, rec) {
+  return `${promptPLN(pln)}
+
+ATENÇÃO — O DOCUMENTO NÃO VAI ANEXO. Ele tem ${rec.total} páginas e não pode ser enviado como arquivo. Abaixo está o TEXTO das páginas ${rec.faixas}: a abertura (relatório e voto), as complementações de voto e a decisão da comissão, quando existem. O texto normativo e os anexos NÃO foram enviados: não descreva o conteúdo deles além do que o relatório, o voto e as complementações dizem, e não afirme que algo "não consta do documento" por não estar nestas páginas.
+
+<<<DOCUMENTO (páginas ${rec.faixas} de ${rec.total})>>>
+${rec.texto}
+<<<FIM DO DOCUMENTO>>>`;
+}
+
 async function resumirPLN(pln, { silencioso = false } = {}) {
   if (!app.config?.apiKey) { if (!silencioso) mostrarToast('Configure a chave de API em ⚙ Configurações.', 'aviso'); return false; }
   if (!pln.parecerUrl) { if (!silencioso) mostrarToast('Parecer de Plenário não localizado para este item.', 'aviso'); return false; }
@@ -2588,12 +2683,32 @@ async function resumirPLN(pln, { silencioso = false } = {}) {
   pln.resumindoAnalise = true; iaInc(); if (!app.editando) renderLista();
   try {
     const buf = await baixarArrayBuffer(pln.parecerUrl);
-    const texto = await chamarIApdf({ ...app.config, prompt: promptPLN(pln), pdfBuffers: [buf] });
+    // as páginas são lidas ANTES da chamada: é pela contagem delas que se sabe se o PDF cabe
+    let paginasPdf = [];
+    try { paginasPdf = await extrairPaginasPdf(buf.slice(0)); } catch (_) {}
+    const textoPdf = paginasPdf.join('\n').trim();
+    let leitura = null;   // null = o PDF foi como arquivo
+    const emTexto = async motivo => {
+      const rec = recortarPaginasPln(paginasPdf);
+      if (rec.texto.trim().length < 300) throw new Error(`${motivo}, e o arquivo não tem texto que se possa extrair para enviar no lugar`);
+      leitura = { modo: 'texto', paginas: rec.faixas, total: rec.total, motivo, texto: rec.texto };
+      return chamarIAtexto({ ...app.config, prompt: promptPLNemTexto(pln, rec) });
+    };
+    const motivo = motivoDoRecorte({ paginas: paginasPdf.length, bytes: buf.byteLength, provedor: app.config.provedor, modelo: app.config.modelo });
+    let texto;
+    if (motivo) texto = await emTexto(motivo);
+    else {
+      try { texto = await chamarIApdf({ ...app.config, prompt: promptPLN(pln), pdfBuffers: [buf] }); }
+      catch (e) {
+        // o provedor recusou o arquivo pelo tamanho (o limite dele mudou, ou as páginas não cabem na janela do modelo)
+        if (isAbort(e) || !erroDeTamanhoIA(e) || textoPdf.length < 300) throw e;
+        texto = await emTexto(`o provedor recusou o arquivo (${String(e.message || e).slice(0, 120)})`);
+      }
+    }
     const limpo = (texto || '').trim(); if (!limpo) throw new Error('a IA não retornou a análise');
     pln.analise = limpo;
-    pln.analiseMeta = { provedor: app.config.provedor, modelo: app.config.modelo, atualizadoEm: new Date().toISOString() };
-    let textoPdf = '';
-    try { textoPdf = await extrairTextoPdf(buf.slice(0)); } catch (_) {}
+    pln.analiseMeta = { provedor: app.config.provedor, modelo: app.config.modelo, atualizadoEm: new Date().toISOString(),
+      ...(leitura ? { leitura: { modo: leitura.modo, paginas: leitura.paginas, total: leitura.total, motivo: leitura.motivo } } : {}) };
     const fontePln = textoPdf.trim().length >= 300 ? `${textoPdf}\n${pln.sigla} ${pln.numero}\n${pln.ementa || ''}\n${pln.apelido || ''}\n${pln.parecerRotulo || ''}` : '';
     pln.refsSuspeitas = conferirTextoCN(limpo, fontePln);
     delete pln.verificacaoIA;
@@ -2607,8 +2722,9 @@ async function resumirPLN(pln, { silencioso = false } = {}) {
     pln.resumindoAnalise = false; if (!app.editando) renderLista();
     // 2ª chamada: o verificador lê o MESMO documento e aponta o que a análise diz sem respaldo nele
     const v = await verificarComIA({
-      pdfBuffers: [buf],
-      fonteTexto: `${pln.sigla} ${pln.numero}\nEmenta: ${pln.ementa || ''}\nApelido: ${pln.apelido || ''}\nDocumento anexo: ${pln.parecerRotulo || 'parecer/relatório'}`,
+      // em texto, o verificador lê o MESMO recorte: se recebesse o PDF, esbarraria no mesmo limite
+      pdfBuffers: leitura ? [] : [buf],
+      fonteTexto: `${pln.sigla} ${pln.numero}\nEmenta: ${pln.ementa || ''}\nApelido: ${pln.apelido || ''}\nDocumento${leitura ? ` (texto das páginas ${leitura.paginas} de ${leitura.total}; o restante não foi enviado, e a análise não pode ser cobrada pelo que só estaria lá)` : ' anexo'}: ${pln.parecerRotulo || 'parecer/relatório'}${leitura ? `\n\n${leitura.texto}` : ''}`,
       saidas: [{ onde: 'análise', texto: limpo }],
       marcar: on => { pln._verificando = on; if (!app.editando) renderLista(); },
     });
@@ -2710,7 +2826,8 @@ function renderPlnCard(p, termo) {
   const analiseBloco = p.resumindoAnalise
     ? `<div class="cn-disp-resumo vazio"><span class="cn-spinner"></span> Lendo o Parecer de Plenário…</div>`
     : `<div class="cn-disp-resumo${temAnalise ? '' : ' vazio'}" data-resumo="${p.key}|__plnanalise__"><span class="cn-disp-resumo-txt">${temAnalise ? marca(p.analise, termo) : placeholder}</span><button class="cn-disp-edit-btn" data-editar="${p.key}|__plnanalise__" title="Editar análise">✎</button></div>`;
-  const meta = p.analiseMeta ? `<span style="font-size:11px;color:var(--text-dim)">Análise: ${p.analiseMeta.provedor}${p.analiseMeta.modelo ? ' / ' + p.analiseMeta.modelo : ''}</span>` : '';
+  const lt = p.analiseMeta?.leitura;
+  const meta = p.analiseMeta ? `<span style="font-size:11px;color:var(--text-dim)">Análise: ${p.analiseMeta.provedor}${p.analiseMeta.modelo ? ' / ' + p.analiseMeta.modelo : ''}${lt && lt.modo === 'texto' ? ` · <span title="${escapeHtml(lt.motivo || '')}. O texto normativo e os anexos não foram enviados à IA.">lida em texto: páginas ${escapeHtml(lt.paginas || '')} de ${Number(lt.total) || '?'}</span>` : ''}</span>` : '';
   return `<div class="cn-veto cn-veto--ambar" data-key="${p.key}">
     <div class="cn-veto-head" style="cursor:default">
       <label class="cn-veto-check" title="Selecionar para exportar"><input type="checkbox" data-sel="${p.key}" ${app.selecionados.has(p.key) ? 'checked' : ''}></label>
