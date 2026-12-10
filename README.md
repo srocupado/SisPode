@@ -25,6 +25,7 @@ Analise e oriente a votação de destaques de projetos de lei nas sessões do Pl
 - Busca por texto na lista de proposições
 - Campos editáveis por destaque: **Voto Sim**, **Voto Não**, **Explicação** e **Orientação** — com salvamento automático
 - Link direto para a ficha da proposição na Câmara dos Deputados (abre no navegador)
+- **Botão do WhatsApp** (`textoZapDestaque` em `panel.js`; formato de 10/12/2026): copia `*VOTAÇÃO NOMINAL*` (sem os dois-pontos), uma linha em branco, o cabeçalho do destaque **em negrito** (número, autoria e descrição, numa linha só e sem espaço colado ao asterisco, senão o WhatsApp não aplica o negrito), a explicação e `*Orientação:*`
 
 **Análise por IA (Gemini, OpenAI ou Anthropic)**
 
