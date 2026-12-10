@@ -2306,7 +2306,9 @@ async function listarSessoesPorData(iso) {
       itens.push({
         id, ddmm: dm[0] || '',
         tipo: /conjunta/i.test(linktxt) ? 'Sessão Conjunta' : 'Sessão Deliberativa',
-        ordinal: (btxt.match(/(\d+)[^\s\d/]{0,2}\s*Sess/i) || [])[1] || '',
+        // O número da sessão vem colado ao indicador ("23ª Sessão"). Sessão só convocada ainda não tem número, e o que
+        // antecede "Sessão" é o horário: "10h00 Sessão Conjunta" saía como "00ª Sessão Conjunta" (pauta 608480, 10/12/2026).
+        ordinal: (btxt.match(/(\d+)[^\s\d/]{1,2}\s*Sess/i) || [])[1] || '',
         status: (linktxt.match(/\b(Encerrada|Em andamento|Convocada|Aberta|Cancelada|Suspensa|Adiada)\b/i) || [])[1] || '',
         noDia: !!(dm[1] && dm[2] && `${dm[2]}-${dm[1]}` === diaSel),
       });

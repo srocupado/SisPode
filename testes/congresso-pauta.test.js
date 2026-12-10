@@ -290,6 +290,26 @@ av('sleep = async () => {}');
     av('carregarDetalhe = async () => {}');
   }
 
+  console.log('\n== 8. sessão convocada na busca por data: sem número, e não "00ª" ==');
+  {
+    // A estrutura é a da agenda do Congresso em 10/12/2026: o horário ("10h00") vem antes do nome da sessão, e a sessão
+    // só convocada não tem número. O programa lia o "00" do horário como número da sessão.
+    const painel = (data, hora, min, id, nome, rotulo, extra = '') => `<div class="painel painel-base painel-base-azul"><div class="painel-corpo">
+      <span class="painel-corpo-hora"> <span class="data">${data}</span> ${hora}<small>h${min}</small> </span>
+      <span class="painel-corpo-texto"> <a href="https://www.congressonacional.leg.br/sessoes/agenda-do-congresso-nacional/-/pauta/${id}#pauta"> <span>${nome} </span> <span class="label">${rotulo}</span> </a> <br />${extra}
+      <small class="descTrunc">Destinada à deliberação dos Vetos nºs 14 de 2023 (di...</small></span></div></div>`;
+    const agenda = `<div class="ajax-container"></div>${painel('03/12', '10', '00', '603105', '26ª Sessão Solene', 'Encerrada')}${painel('09/12', '9', '00', '596834', '23ª Sessão Conjunta', 'Encerrada')}${painel('15/12', '10', '00', '608480', 'Sessão Conjunta', 'Convocada', '<span><b>Semipresencial</b></span><br />')}`;
+    const fetchAntes = ctx.fetch;
+    ctx.fetch = async (url, init) => /p_p_resource_id=agendaCongresso/.test(String(url)) ? resp(null, 200, agenda) : fetchAntes(url, init);
+    await av("listarSessoesPorData('2026-12-15')");
+    ctx.fetch = fetchAntes;
+    const itens = [...document.getElementById('cn-sessoes-recentes').querySelectorAll('[data-rec]')].map(el => ({ id: el.dataset.rec, ativa: /ativa/.test(el.className), txt: el.textContent.replace(/\s+/g, ' ').trim() }));
+    const conv = itens.find(i => i.id === '608480'), enc = itens.find(i => i.id === '596834');
+    ok(itens.length === 2 && !itens.some(i => i.id === '603105'), 'só as sessões conjuntas entram na lista (a solene fica fora)');
+    ok(conv && /^Sessão Conjunta · Convocada 15\/12\/2026 · pauta 608480$/.test(conv.txt) && !/00ª/.test(conv.txt) && conv.ativa, `sessão convocada, às 10h00: "Sessão Conjunta · Convocada", sem "00ª", e marcada como a do dia escolhido (${conv && conv.txt})`);
+    ok(enc && /^23ª Sessão Conjunta · Encerrada 09\/12\/2026 · pauta 596834$/.test(enc.txt) && !enc.ativa, `sessão encerrada, às 9h00, mantém o número: "23ª Sessão Conjunta" (${enc && enc.txt})`);
+  }
+
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error('FALHOU:', e); process.exit(1); });
