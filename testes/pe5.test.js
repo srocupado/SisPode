@@ -487,6 +487,48 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
     ok(/Consta da pauta de Plenário\./.test(semData) && !/Plenário de \./.test(semData), 'quadro político: pauta sem data não imprime "de ."');
   }
 
+  console.log('\n== 11. casos práticos passo a passo e o custeio na lente federativa (10/12/2026) ==');
+  {
+    // a redação: os casos saem na chamada dos caminhos (que já tem a análise), e só nela
+    const rc = base.prompts['redacao-2b'], ra = base.prompts['redacao-2'];
+    ok(/\n "caminhos": \{[\s\S]*?"casos": \[ \{ "titulo"/.test(rc) && /^- "casos": de 0 a 3 SITUAÇÕES HIPOTÉTICAS/m.test(rc) && /NÃO use nome de pessoa ou de empresa, idade, valor, data nem quantidade/.test(rc) && /devolva a lista vazia/.test(rc) && /cerca de 4\.000 palavras/.test(rc) && !/"casos"/.test(ra),
+      'a chamada dos caminhos pede os casos (0 a 3, hipotéticos, sem número que não esteja no texto); a da análise não');
+    // o documento: a seção vem logo depois do que o texto faz e do que muda na lei
+    const casos = sc('casos', 'origem');
+    ok(base.p.doc.caminhos.casos.length === 2 && html.indexOf('id="s_muda"') < html.indexOf('id="s_casos"') && html.indexOf('id="s_casos"') < html.indexOf('id="s_origem"') && /Casos práticos passo a passo<\/h2><p class="pe-fonte">Situações hipotéticas, montadas pela assessoria/.test(casos),
+      'seção "Casos práticos passo a passo" na Parte I, depois de "O que muda na legislação", com o aviso de que a situação é hipotética');
+    ok(/<h3>Grupo estrangeiro com presença pequena no Brasil<\/h3><p>Um grupo econômico estrangeiro/.test(casos) && />Passo<\/th>.*>O que o texto prevê<\/th><th>O que o texto não diz<\/th>/.test(casos) && /sem exame de admissibilidade\. <span class="pe-disp">\(art\. 87-A, §§ 6º e 7º\)<\/span><\/td><td>—<\/td>/.test(casos),
+      'cada caso: título, situação e a tabela passo, o que o texto prevê (com o artigo) e o que o texto não diz');
+    ok(/<td[^>]*>O texto não trata deste passo\. <span class="pe-disp">\(art\. 44-A\)<\/span><\/td><td>A multa depende de prazo fixado pelo Cade/.test(casos), 'passo que o texto não regula: "O texto não trata deste passo" e a lacuna');
+    const semCasos = clone(pr); semCasos.doc.caminhos.casos = [];
+    const semPasso = clone(pr); semPasso.doc.caminhos.casos = [{ titulo: 'Caso vazio', situacao: 'x', passos: [{ passo: 'a', texto: '', lacuna: '' }] }];
+    ok(!/Casos práticos/.test(H.htmlParecerPE5(semCasos, {})) && !/Casos práticos/.test(H.htmlParecerPE5(semPasso, {})) && !/Caso vazio/.test(H.htmlParecerPE5(semPasso, {})), 'sem caso (ou com caso sem passo) a seção não é impressa');
+    // a conferência
+    const hj = { hoje: new Date('2026-11-17T15:00:00Z') }, iC = c => item(c, /^Casos práticos/);
+    ok(iC(K.pe5Conferir(comBase(), hj)).ok && /2 caso\(s\), 8 passo\(s\)/.test(iC(K.pe5Conferir(comBase(), hj)).detalhe) && !iC(conf(q => { q.doc.caminhos.casos = []; })), 'conferência: os casos de referência passam; nota sem casos não ganha o teste');
+    let c = conf(q => { q.doc.caminhos.casos[0].passos[1].dispositivo = ''; });
+    ok(!iC(c).ok && /caso 1 \("Grupo estrangeiro[^"]*"\), passo 2: diz o que o texto prevê e não cita o artigo/.test(iC(c).detalhe), 'passo que afirma o que o texto prevê sem o artigo: apontado');
+    c = conf(q => { const x = q.doc.caminhos.casos[1].passos[1]; x.texto = ''; x.lacuna = ''; });
+    ok(!iC(c).ok && /passo 2: não diz o que o texto prevê nem o que falta/.test(iC(c).detalhe), 'passo vazio: apontado');
+    c = conf(q => { q.doc.caminhos.casos[1].passos = q.doc.caminhos.casos[1].passos.slice(0, 1); q.doc.caminhos.casos.push(clone(q.doc.caminhos.casos[0]), clone(q.doc.caminhos.casos[0])); });
+    ok(!iC(c).ok && /4 casos \(o limite é três\)/.test(iC(c).detalhe) && /caso 2 [^:]*: menos de dois passos/.test(iC(c).detalhe), 'mais de três casos e caso de um passo só: apontados');
+    c = conf(q => { q.doc.caminhos.casos[1].situacao = 'Um grupo é designado depois de 14 anos de atuação no País e não tem escritório no Brasil.'; });
+    ok(!iC(c).ok && /caso 2 [^:]*: a situação traz "14 anos", que não está no texto nem na base/.test(iC(c).detalhe) && item(c, /^Valores, percentuais/).ok, 'número inventado na situação hipotética ("14 anos"): apontado, mesmo sendo soma de dois números da base (o teste de valores deixava passar)');
+    c = conf(q => { q.doc.caminhos.casos[0].passos[3].texto += ' A designação pode durar 37 anos.'; });
+    ok(!item(c, /^Valores, percentuais/).ok && /37 anos \[casos\]/.test(item(c, /^Valores, percentuais/).detalhe), 'número inventado num passo cai no teste de valores');
+    c = conf(q => { q.doc.caminhos.casos[0].passos[0].dispositivo = 'art. 999'; });
+    ok(!item(c, /^Cada artigo citado/).ok && /art\. 999/.test(item(c, /^Cada artigo citado/).detalhe), 'artigo que não existe, citado num passo, cai no teste de dispositivos');
+    c = conf(q => { q.doc.caminhos.casos[0].passos[0].ev = []; q.doc.caminhos.casos[0].passos[1].ev = ['B77']; });
+    ok(!item(c, /^Cada bloco da NTA/).ok && item(c, /^Cada bloco da NTA/).critico && /em "casos"/.test(item(c, /^Cada bloco da NTA/).detalhe) && /B77/.test(item(c, /^Cada bloco da NTA/).detalhe), 'passo sem base, ou com referência que não existe: apontado (crítico)');
+    // "R$ 50 bilhões" já está em quatro seções da nota de referência: repetido num passo, não vira "número em mais de quatro seções"
+    c = conf(q => { q.doc.caminhos.casos[0].passos[1].texto = 'O faturamento mundial acima de R$ 50 bilhões basta para o grupo poder ser designado.'; });
+    ok(item(c, /não se repete entre seções/).ok && !item(conf(q => { q.doc.caminhos.opcoes[1].consequencias += ' O piso mundial é de R$ 50 bilhões.'; }), /não se repete entre seções/).ok, 'o caso reaplica os números do texto sem contar como repetição; em outra seção, o mesmo número conta');
+    // a lente federativa pergunta se a fonte indicada pode pagar o tipo de despesa
+    const fedE = E.ESPECIALISTAS.find(x => x.chave === 'federativo');
+    ok(/pode legalmente pagar o TIPO de despesa que o texto cria \(pessoal, custeio, equipamento, obra\)\?/.test(fed.prompts.leitura) && /Não afirmar a vedação sem o artigo da lei do fundo\./.test(fed.prompts.leitura) && fedE.perguntas.length === 11 && fedE.perguntas.findIndex(q => /pode legalmente pagar/.test(q)) === 3 && fedE.fontes.some(x => /lei do fundo ou da transferência indicada como fonte de custeio/.test(x)),
+      'lente federativa: depois da fonte de custeio, pergunta se ela pode legalmente pagar o tipo de despesa criada (com o artigo da lei do fundo)');
+  }
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

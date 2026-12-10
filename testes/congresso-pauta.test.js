@@ -12,7 +12,11 @@
 //   4. "Resumir todos" numa pauta de sessão inclui os PLNs/MPVs (antes: "todos os vetos já estão resumidos");
 //   5. a caixa "Selecionar todos os PLNs" marca e desmarca os PLNs da pauta;
 //   6. o botão Apelidos copia para o WhatsApp "▪️ *o que será votado* (apelido)", no formato do Plenário, com o
-//      apelido oficial (assunto do veto, apelido do PLN no site do Congresso) — sem IA.
+//      apelido oficial (assunto do veto, apelido do PLN no site do Congresso) — sem IA;
+//   7. o link de veto da pauta: a página da sessão passou a trazer ".../veto/detalhe/18689/1", a página de
+//      VOTAÇÃO de um dispositivo (pauta 607294, 09/12/2026). O importador usava esse link no lugar do da lista
+//      oficial: os 28 vetos entraram sem dispositivos, sem ementa e marcados como carregados, e o "Resumir
+//      todos" tratou todos como pendentes — 8 minutos de revisão por IA de textos que a equipe já tinha.
 // Uso: node testes/congresso-pauta.test.js
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const RAIZ = path.join(__dirname, '..');
@@ -66,7 +70,7 @@ const av = e => vm.runInContext(e, ctx);
 const toasts = [];
 av('mostrarToast = (m, t) => __toasts.push({ m, t })'); ctx.__toasts = toasts;
 av('baixarArrayBuffer = async () => { throw new Error("sem a lista oficial no teste"); }');
-av('carregarDetalhe = async () => {}');
+av('__carregarDetalheReal = carregarDetalhe; carregarDetalhe = async () => {}');
 av('abrirPauta = async () => {}');
 av('sleep = async () => {}');
 
@@ -220,6 +224,90 @@ av('sleep = async () => {}');
     ok(document.getElementById('btn-apelidos').disabled === false, 'com uma pauta de sessão aberta, o botão fica ativo');
     av('app.sessaoAtiva = null; renderLista()');
     ok(document.getElementById('btn-apelidos').disabled === true, 'na lista de vetos ao vivo (sem pauta), o botão fica desligado');
+  }
+
+  console.log('\n== 7. o link de veto que a pauta traz (página de votação do dispositivo) ==');
+  {
+    const BASE = 'https://www.congressonacional.leg.br/materias/vetos/-/veto/detalhe/';
+    ok(av(`urlDetalheVeto('${BASE}18689/1')`) === BASE + '18689' && av(`urlDetalheVeto('${BASE}18269/0')`) === BASE + '18269',
+      'o link ".../veto/detalhe/18689/1" (ou "/0", no veto total) vira o da página do veto');
+    ok(av(`urlDetalheVeto('${BASE}18689')`) === BASE + '18689' && av(`urlDetalheVeto('${BASE}18689/12?x=1')`) === BASE + '18689?x=1' && av(`urlDetalheVeto('')`) === '',
+      'o link certo fica como está; o que vier depois do "?" é mantido');
+
+    // as duas páginas, na forma medida em 09/12/2026 (VET 50/2026)
+    const paginaVeto = `<html><head><meta name="sf_ementa" content="Altera a Lei Complementar nº 101, de 2000."></head><body>
+      <table class="table table-striped cn-detalhe-veto--partes-vetadas"><thead><tr><th>Dispositivo</th><th>Situação</th></tr></thead><tbody>
+      <tr><td> 50.26.001 - § 4º do art. 25 da Lei Complementar nº 101, de 4 de maio de 2000 <a href="#">(Ver texto do dispositivo vetado)</a>
+      <p style="display: none">As exigências ficam dispensadas para os Municípios com até 65.000 habitantes.</p></td><td>Não Apreciado</td></tr></tbody></table>
+      <div><span>Autor: Presidência da República</span> <a href="https://legis.senado.leg.br/sdleg-getter/documento?dm=10321707">Mensagem</a></div></body></html>`;
+    const paginaVotacao = `<html><body><h2>Veto nº 50/2026 - Votação do dispositivo 50.26.001</h2>
+      <select class="cn-detalhe-veto--dispositivo-votacao input-xlarge"><option>50.26.001</option></select>
+      <p>Texto do dispositivo vetado: As exigências ficam dispensadas.</p><p>Resultado Não Apreciado</p></body></html>`;
+    rede.paginas[BASE + '18689'] = paginaVeto;
+    rede.paginas[BASE + '18689/1'] = paginaVotacao;
+    const URL_PAUTA = 'https://www.congressonacional.leg.br/sessoes/agenda-do-congresso-nacional/-/pauta/607294';
+    rede.paginas[URL_PAUTA] = `<!doctype html><html><body><h1>Sessão Conjunta</h1><div> 10/12/2026 09h30 </div>
+      <div class="accordion-group"><div class="titulo-materia">VETO Nº 50, DE 2026</div>
+      <div class="accordion-conteudo">Veto parcial aposto ao PLP 74/2026. Votação, em turno único. <a href="${BASE}18689/1">Votação</a></div></div></body></html>`;
+    rede.firebase['vetos_resumos'] = { '50-2026': { numero: '50/2026', resumoProjeto: 'Resumo do projeto, da equipe.', razoesGrupos: [{ codigos: ['50.26.001'], resumo: 'Razões, da equipe.' }], resumos: { '50_26_001': 'Resumo do dispositivo, da equipe.' } } };
+    delete rede.firebase['congresso_pautas/p_607294'];
+
+    av('carregarDetalhe = __carregarDetalheReal');
+    rede.pedidos.length = 0;
+    await av(`importarPauta(${JSON.stringify(URL_PAUTA)})`);
+    const v = ctx.__salvo.vetos[0];
+    ok(v.detalheUrl === BASE + '18689' && rede.pedidos.includes('GET ' + BASE + '18689') && !rede.pedidos.some(x => x.endsWith('/18689/1')),
+      `sem a lista oficial, vale o link da pauta já corrigido: lê a página do veto, não a de votação (${v.detalheUrl.split('/detalhe/')[1]})`);
+    ok(v.detalheCarregado === true && v.dispositivos.length === 1 && v.dispositivos[0].codigo === '50.26.001' && /65\.000/.test(v.dispositivos[0].texto) && /Lei Complementar nº 101/.test(v.ementa) && /sdleg-getter/.test(v.razoesPdfUrl),
+      'o veto entra com o dispositivo, o texto vetado, a ementa e a Mensagem de veto (antes: nenhum dos quatro)');
+    ok(v.dispositivos[0].resumo === 'Resumo do dispositivo, da equipe.' && v.resumoProjeto === 'Resumo do projeto, da equipe.',
+      'e com os resumos que a equipe já tinha feito (antes, os dos dispositivos não tinham onde entrar)');
+
+    // "Resumir todos": veto com tudo resumido não é pendente (antes: todos, a cada clique, com revisão por IA)
+    ctx.__vetosPauta = ctx.__salvo.vetos;
+    av(`app.config = { apiKey: 'k', provedor: 'gemini' }; app.vetos = __vetosPauta; app.sessaoAtiva = { id: 'p_607294', nome: 'x', plns: [], vetoKeys: new Set(['50-2026']) };`);
+    toasts.length = 0; ctx.__resumidos.length = 0;
+    await av('gerarTodosResumos()');
+    ok(!ctx.__resumidos.length && /Nada a resumir/.test((toasts[toasts.length - 1] || {}).m || ''), '"Resumir todos": o veto já resumido pela equipe não entra de novo (nenhuma chamada de IA)');
+    av('app.sessaoAtiva = null; app.vetos = []');
+
+    // com a lista oficial, o link dela prevalece sobre o da pauta
+    av(`baixarArrayBuffer = async () => new ArrayBuffer(0);
+        parsePdfVetos = async () => [construirVeto({ numero: '50/2026', num: 50, ano: 2026, materia: 'PLP 74/2026', assunto: 'Regularidade fiscal', sobresta: 'Sim', data: '17/10/2026', qtdRaw: '1', cor: 'verde', detalheUrl: '${BASE}18689' })]`);
+    rede.paginas[URL_PAUTA] = rede.paginas[URL_PAUTA].replace(BASE + '18689/1', BASE + '99999/1');
+    await av(`importarPauta(${JSON.stringify(URL_PAUTA)})`);
+    const w = ctx.__salvo.vetos[0];
+    ok(w.detalheUrl === BASE + '18689' && w.dispositivos.length === 1 && w.cor === 'verde', 'com a lista oficial de vetos, o link dela prevalece sobre o da pauta');
+    av('baixarArrayBuffer = async () => { throw new Error("sem a lista oficial no teste"); }');
+
+    // página que não é a do veto: não marca como carregado (o card pode tentar de novo)
+    rede.paginas[BASE + '77777'] = paginaVotacao;
+    ctx.__vx = av(`construirVeto({ numero: '1/2026', num: 1, ano: 2026, materia: '', assunto: '', sobresta: '', data: '', qtdRaw: '', cor: '', detalheUrl: '${BASE}77777' })`);
+    let erro = '';
+    try { await av('carregarDetalhe(__vx)'); } catch (e) { erro = e.message; }
+    ok(/sem os dispositivos/.test(erro) && ctx.__vx.detalheCarregado === false && ctx.__vx.carregandoDetalhe === false,
+      'página sem dispositivos, ementa e Mensagem: erro claro, e o veto NÃO fica marcado como carregado');
+    av('carregarDetalhe = async () => {}');
+  }
+
+  console.log('\n== 8. sessão convocada na busca por data: sem número, e não "00ª" ==');
+  {
+    // A estrutura é a da agenda do Congresso em 10/12/2026: o horário ("10h00") vem antes do nome da sessão, e a sessão
+    // só convocada não tem número. O programa lia o "00" do horário como número da sessão.
+    const painel = (data, hora, min, id, nome, rotulo, extra = '') => `<div class="painel painel-base painel-base-azul"><div class="painel-corpo">
+      <span class="painel-corpo-hora"> <span class="data">${data}</span> ${hora}<small>h${min}</small> </span>
+      <span class="painel-corpo-texto"> <a href="https://www.congressonacional.leg.br/sessoes/agenda-do-congresso-nacional/-/pauta/${id}#pauta"> <span>${nome} </span> <span class="label">${rotulo}</span> </a> <br />${extra}
+      <small class="descTrunc">Destinada à deliberação dos Vetos nºs 14 de 2023 (di...</small></span></div></div>`;
+    const agenda = `<div class="ajax-container"></div>${painel('03/12', '10', '00', '603105', '26ª Sessão Solene', 'Encerrada')}${painel('09/12', '9', '00', '596834', '23ª Sessão Conjunta', 'Encerrada')}${painel('15/12', '10', '00', '608480', 'Sessão Conjunta', 'Convocada', '<span><b>Semipresencial</b></span><br />')}`;
+    const fetchAntes = ctx.fetch;
+    ctx.fetch = async (url, init) => /p_p_resource_id=agendaCongresso/.test(String(url)) ? resp(null, 200, agenda) : fetchAntes(url, init);
+    await av("listarSessoesPorData('2026-12-15')");
+    ctx.fetch = fetchAntes;
+    const itens = [...document.getElementById('cn-sessoes-recentes').querySelectorAll('[data-rec]')].map(el => ({ id: el.dataset.rec, ativa: /ativa/.test(el.className), txt: el.textContent.replace(/\s+/g, ' ').trim() }));
+    const conv = itens.find(i => i.id === '608480'), enc = itens.find(i => i.id === '596834');
+    ok(itens.length === 2 && !itens.some(i => i.id === '603105'), 'só as sessões conjuntas entram na lista (a solene fica fora)');
+    ok(conv && /^Sessão Conjunta · Convocada 15\/12\/2026 · pauta 608480$/.test(conv.txt) && !/00ª/.test(conv.txt) && conv.ativa, `sessão convocada, às 10h00: "Sessão Conjunta · Convocada", sem "00ª", e marcada como a do dia escolhido (${conv && conv.txt})`);
+    ok(enc && /^23ª Sessão Conjunta · Encerrada 09\/12\/2026 · pauta 596834$/.test(enc.txt) && !enc.ativa, `sessão encerrada, às 9h00, mantém o número: "23ª Sessão Conjunta" (${enc && enc.txt})`);
   }
 
   console.log(falhas ? `\n${falhas} falha(s)` : '\nTudo passou.');

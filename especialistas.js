@@ -137,6 +137,9 @@ const ESPECIALISTAS = [
       'De quem é a competência para legislar sobre a matéria: privativa da União (art. 22), concorrente (art. 24), comum (art. 23) ou local (art. 30, I e II; art. 25, § 1º)? Citar o inciso. Sendo concorrente, o texto fica em NORMAS GERAIS ou desce a detalhe que cabe ao Estado (art. 24, §§ 1º a 4º)?',
       'O texto dispõe sobre órgãos, cargos, carreiras, remuneração ou processo administrativo de Estados e Municípios? Lei federal não organiza a administração de outro ente (arts. 18, 25 e 29) nem supre a iniciativa do chefe do Executivo local. Havendo precedente do STF sobre lei federal ou estadual de teor igual, citar com classe, número, relator e data.',
       'Cria obrigação, programa, serviço, piso ou padrão mínimo a cargo de Estados ou Municípios? Qual a fonte de custeio ou a transferência prevista? Vedação do art. 167, § 7º (EC 128/2022): a lei não impõe nem transfere encargo de serviço público sem fonte orçamentária e financeira ou sem a transferência correspondente, salvo obrigação assumida espontaneamente e a que decorre do salário mínimo.',
+      // 10/12/2026 — PL 2366/2026: o texto condicionava o Fundo Nacional de Segurança Pública a uma unidade cujo custo era quase todo
+      // folha, e a lei do Fundo veda pagar pessoal com ele (Lei nº 13.756/2018, art. 5º, § 3º, I). A lente perguntava pela fonte, não se ela servia.
+      'A fonte de custeio indicada (fundo, transferência ou programa) pode legalmente pagar o TIPO de despesa que o texto cria (pessoal, custeio, equipamento, obra)? Conferir, na lei do fundo ou da transferência, as finalidades, as vedações de uso (por exemplo, despesa com pessoal) e as condições que o ente já tem de cumprir para receber. Se parte da despesa não cabe na fonte, dizer qual parte e quem a paga. Não afirmar a vedação sem o artigo da lei do fundo.',
       'Reduz, isenta ou altera a base de tributo estadual ou municipal (ICMS, IPVA, ITCMD, ISS, IPTU, ITBI, IBS)? Isenção heterônoma é vedada (art. 151, III). Há compensação aos entes, e por quanto tempo?',
       'Altera a repartição de receitas (arts. 157 a 159), o FPE, o FPM, o Fundeb, royalties ou outra transferência obrigatória? Quem ganha e quem perde entre os entes: produtores e consumidores, capitais e municípios pequenos, regiões? Existe estimativa POR ENTE?',
       'Quem executa a política: a União, os Estados, os Municípios ou todos? Depende de adesão, convênio ou regulamentação local? Há prazo de adaptação compatível com a capacidade de município pequeno?',
@@ -148,6 +151,7 @@ const ESPECIALISTAS = [
     fontes: [
       'CF, arts. 18, 21 a 25, 29 e 30 (competências e autonomia); arts. 145 a 162 (tributos e repartição de receitas); art. 167, § 7º (EC 128/2022)',
       'LRF (LC 101/2000), arts. 11, 14, 16, 17 e 25',
+      'A lei do fundo ou da transferência indicada como fonte de custeio: finalidades, vedações de uso e condições de repasse',
       'Siconfi e Finbra (Tesouro Nacional): receita e despesa por ente; Boletim de Finanças dos Entes Subnacionais',
       'Notas e estudos da Confederação Nacional de Municípios, da Frente Nacional de Prefeitos e do Comsefaz — são partes interessadas: dizer quem produziu o número',
       'Jurisprudência do STF sobre repartição de competências, citada por classe, número, órgão, relator e data',
