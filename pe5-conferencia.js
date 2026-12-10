@@ -120,6 +120,11 @@ function pe5Blocos(doc = {}) {
   for (const x of doc.caminhos?.perguntas || []) add('perguntas', { texto: `${x.pergunta} ${x.por_que}` }, ['texto'], false);
   for (const x of doc.caminhos?.acompanhar || []) add('acompanhar', { texto: x }, ['texto'], false);
   for (const x of doc.caminhos?.partido?.texto || []) add('partido', x, ['texto']);
+  // casos práticos: a situação (hipotética, sem base própria) e cada passo, que aponta para o bloco ou o achado da leitura
+  for (const c of doc.caminhos?.casos || []) {
+    add('casos', { texto: [c.titulo, c.situacao].filter(Boolean).join('. ') }, ['texto'], false);
+    for (const x of c.passos || []) add('casos', x, ['passo', 'texto', 'dispositivo', 'lacuna']);
+  }
   return B;
 }
 
@@ -225,10 +230,35 @@ function pe5Conferir(p, { hoje = new Date() } = {}) {
     if (inter / (frases[i].t.size + frases[k].t.size - inter || 1) >= 0.5) { repetidas.push(`"${frases[i].f.slice(0, 70)}…" [${frases[k].secao} e ${frases[i].secao}]`); break; }
   }
   const porNumero = new Map();
-  for (const b of corpo) for (const n of pe5Numeros(b.texto)) { if (n.tipo === 'data' || (n.tipo === 'prazo' && n.valor < 10)) continue; const k = n.tipo + '|' + (n.moeda || n.unidade || '') + '|' + n.valor; if (!porNumero.has(k)) porNumero.set(k, { literal: n.literal, secoes: new Set() }); porNumero.get(k).secoes.add(b.secao); }
+  // os casos práticos reaplicam, por natureza, os prazos e valores do texto: não contam como repetição de número
+  for (const b of corpo) for (const n of pe5Numeros(b.texto)) { if (b.secao === 'casos') continue; if (n.tipo === 'data' || (n.tipo === 'prazo' && n.valor < 10)) continue; const k = n.tipo + '|' + (n.moeda || n.unidade || '') + '|' + n.valor; if (!porNumero.has(k)) porNumero.set(k, { literal: n.literal, secoes: new Set() }); porNumero.get(k).secoes.add(b.secao); }
   const espalhados = [...porNumero.values()].filter(x => x.secoes.size > 4).map(x => `${x.literal} (${x.secoes.size} seções)`);
   add('O texto não se repete entre seções', !repetidas.length && !espalhados.length,
     [repetidas.length ? `Frase(s) quase igual(is) em seções diferentes: ${repetidas.slice(0, 3).join('; ')}.` : '', espalhados.length ? `Número(s) repetido(s) em mais de quatro seções: ${espalhados.slice(0, 5).join('; ')}.` : ''].filter(Boolean).join(' '));
+
+  // --- casos práticos: o passo diz o artigo, ou diz que o texto não trata ---
+  // O caso é hipotético, mas o que se afirma em cada passo é o texto: sem o artigo, não há como conferir. (Número inventado num passo
+  // cai no teste de valores, acima; artigo que não existe, no de dispositivos.)
+  const casosD = doc.caminhos?.casos || [];
+  if (casosD.length) {
+    const probC = [];
+    const direto = n => baseNum.some(b => b.tipo === n.tipo && (n.tipo !== 'moeda' || b.moeda === n.moeda) && (n.tipo !== 'prazo' && n.tipo !== 'qtd' || b.unidade === n.unidade) && (n.tipo === 'data' ? b.valor === n.valor : perto(b.valor, n.valor, 0.001)));
+    if (casosD.length > 3) probC.push(`${casosD.length} casos (o limite é três)`);
+    casosD.forEach((c, i) => {
+      const nome = `caso ${i + 1}${c.titulo ? ` ("${String(c.titulo).slice(0, 40)}")` : ''}`, ps = c.passos || [];
+      if (ps.length < 2) probC.push(`${nome}: menos de dois passos`);
+      // a situação é inventada, os números não: na situação só vale número que está na base tal como escrito (sem soma nem conversão,
+      // que o teste de valores aceita — "14 anos" passava por haver "10 anos" e "4 anos" na base)
+      for (const n of pe5Numeros([c.titulo, c.situacao].filter(Boolean).join('. '))) if (!direto(n)) probC.push(`${nome}: a situação traz "${n.literal}", que não está no texto nem na base`);
+      ps.forEach((x, k) => {
+        const t = String(x?.texto || '').trim(), l = String(x?.lacuna || '').trim();
+        if (t && !/\bart/i.test(String(x.dispositivo || ''))) probC.push(`${nome}, passo ${k + 1}: diz o que o texto prevê e não cita o artigo`);
+        if (!t && !l) probC.push(`${nome}, passo ${k + 1}: não diz o que o texto prevê nem o que falta`);
+      });
+    });
+    add('Casos práticos: cada passo cita o artigo do texto ou diz o que o texto não prevê, e a situação não inventa número', !probC.length,
+      probC.length ? `${probC.slice(0, 5).join('; ')}.` : `${casosD.length} caso(s), ${casosD.reduce((n, c) => n + (c.passos || []).length, 0)} passo(s).`);
+  }
 
   // --- estrutura da abertura ---
   const A = doc.abertura || {};

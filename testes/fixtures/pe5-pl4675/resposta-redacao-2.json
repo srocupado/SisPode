@@ -412,6 +412,97 @@
    "A posição dos partidos que se dividiram na urgência, sobretudo União, PSD e MDB.",
    "Os desdobramentos da investigação comercial dos Estados Unidos e a reação do governo norte-americano à votação."
   ],
+  "casos": [
+   {
+    "titulo": "Grupo estrangeiro com presença pequena no Brasil",
+    "situacao": "Um grupo econômico estrangeiro passa do piso mundial de faturamento e fatura pouco no Brasil. Um órgão federal com competência sobre mercados digitais representa ao Cade.",
+    "passos": [
+     {
+      "passo": "A representação chega à superintendência",
+      "texto": "Por vir de órgão federal, a representação abre o processo de imediato, sem exame de admissibilidade.",
+      "dispositivo": "art. 87-A, §§ 6º e 7º",
+      "lacuna": "",
+      "ev": [
+       "B5",
+       "T2"
+      ]
+     },
+     {
+      "passo": "A superintendência confere o piso",
+      "texto": "O faturamento mundial basta para o grupo poder ser designado.",
+      "dispositivo": "art. 47-C, § 1º",
+      "lacuna": "O número de usuários no País não é critério.",
+      "ev": [
+       "B2",
+       "T5"
+      ]
+     },
+     {
+      "passo": "A superintendência examina as características do grupo",
+      "texto": "A designação depende do exame conjunto e fundamentado das características listadas.",
+      "dispositivo": "art. 47-C, § 2º",
+      "lacuna": "Faltam as definições de \"ecossistema digital\" e de \"dependência de terceiros\".",
+      "ev": [
+       "B2",
+       "T6"
+      ]
+     },
+     {
+      "passo": "O Tribunal do Cade designa o grupo",
+      "texto": "A designação, sozinha, não impõe dever de conduta: as obrigações dependem de outro processo.",
+      "dispositivo": "art. 47-E",
+      "lacuna": "",
+      "ev": [
+       "B3"
+      ]
+     },
+     {
+      "passo": "O grupo contesta a decisão na Justiça",
+      "texto": "A decisão segue a lei que restringe liminares contra o poder público.",
+      "dispositivo": "art. 87-H, § 2º",
+      "lacuna": "",
+      "ev": [
+       "B7",
+       "T3"
+      ]
+     }
+    ]
+   },
+   {
+    "titulo": "Designado sem escritório no País",
+    "situacao": "Um grupo é designado e não tem escritório no Brasil.",
+    "passos": [
+     {
+      "passo": "O dever de manter escritório passa a valer",
+      "texto": "O designado tem de manter escritório no País e os endereços de notificação em dia.",
+      "dispositivo": "art. 47-D",
+      "lacuna": "Não está dito a partir de quando o dever vale.",
+      "ev": [
+       "B4",
+       "T4"
+      ]
+     },
+     {
+      "passo": "O Cade fixa o prazo para abrir o escritório",
+      "texto": "",
+      "dispositivo": "art. 44-A",
+      "lacuna": "A multa depende de prazo fixado pelo Cade; a lei não traz prazo mínimo.",
+      "ev": [
+       "T4"
+      ]
+     },
+     {
+      "passo": "O prazo vence sem o escritório",
+      "texto": "Passa a correr a multa diária, que o Cade pode aumentar conforme a situação econômica do grupo.",
+      "dispositivo": "art. 44-A",
+      "lacuna": "",
+      "ev": [
+       "B4"
+      ]
+     }
+    ]
+   }
+  ],
   "partido": {
    "texto": [
     {

@@ -249,6 +249,12 @@ function htmlParecerPE5(p, { materia = '', logoDataUrl = null, css = '' } = {}) 
   sec('faz', 'O que a proposição faz', paras(D.materia?.faz));
   sec('muda', 'O que muda na legislação', pe5Alteracoes(p.alteracoes, esc)
     + (p.alteracoes?.length ? '<p class="pe-fonte">"O que vale hoje" é o artigo da lei em vigor, lido pelo programa na fonte indicada. "Não existe hoje" significa que o artigo é criado pelo texto.</p>' : ''));
+  // Casos práticos (10/12/2026): o texto percorrido passo a passo em situações hipotéticas. É escrito na chamada dos caminhos, que já
+  // tem a análise, e fica aqui, logo depois do que o texto faz: é leitura do texto, não opinião. Caso sem passo não entra.
+  { const casos = (D.caminhos?.casos || []).filter(c => c && (c.passos || []).some(x => x && (x.texto || x.lacuna)));
+    sec('casos', 'Casos práticos passo a passo', casos.length
+      ? `<p class="pe-fonte">Situações hipotéticas, montadas pela assessoria para mostrar o texto em funcionamento. Cada passo traz o que o texto em votação prevê e o que ele não diz.</p>${casos.map(c => `<h3>${esc(c.titulo || 'Caso')}</h3>${c.situacao ? `<p>${esc(c.situacao)}</p>` : ''}
+      <table class="pe"><thead><tr><th style="width:22%">Passo</th><th style="width:43%">O que o texto prevê</th><th>O que o texto não diz</th></tr></thead><tbody>${c.passos.filter(x => x && (x.texto || x.lacuna)).map(x => `<tr><td><b>${esc(x.passo || '')}</b></td><td>${x.texto ? esc(x.texto) : 'O texto não trata deste passo.'}${x.dispositivo ? ` <span class="pe-disp">(${esc(x.dispositivo)})</span>` : ''}</td><td>${x.lacuna ? esc(x.lacuna) : '—'}</td></tr>`).join('')}</tbody></table>`).join('')}` : ''); }
   sec('origem', 'Origem e tramitação', paras(D.materia?.origem) + pe5Linha(G.marcos, esc));
   sec('docs', 'Documentos que embasam a proposição', (D.materia?.documentos || []).length
     ? `<table class="pe"><thead><tr><th style="width:34%">Documento</th><th>O que é</th><th style="width:22%">Onde encontrar</th></tr></thead><tbody>${D.materia.documentos.map(d => { const f = fonteDe(d.ev); return `<tr><td><b>${esc(d.documento)}</b></td><td>${esc(d.o_que_e)}</td><td>${esc(d.onde || '')}${f ? `<br>${f}` : ''}</td></tr>`; }).join('')}</tbody></table>` : '');
