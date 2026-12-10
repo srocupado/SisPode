@@ -179,6 +179,79 @@ function ambiente({ ligado = true, respostas = [RESULTADO], ocupadoPor = 0, chav
     ok(g.fb['/bot/auto_rotinas/83300'].statusMid === 1 && g.fb['/bot/auto_rotinas/83300'].statusChat === 'GRUPO' && g.fb['/bot/auto_rotinas/83300'].tentativas === 1, 'a rotina guarda qual é a mensagem de aviso, para poder retomá-la');
   }
 
+  // PAUTA REPUBLICADA (10/12/2026): a convocação chama a rotina de novo com `atualizar` quando entra ou sai matéria.
+  console.log('\n== 3c. pauta republicada: atualização ==');
+  {
+    const feita = { data: '2026-11-26', hora: '10:00', iniciadaEm: '2026-11-25T23:00:00Z', terminadaEm: '2026-11-25T23:10:00Z', pautaId: '26-11-2026', statusChat: 'GRUPO', statusMid: 9, tentativas: 1 };
+    const ATUAL = { ...RESULTADO, existente: true, atualizada: { entrou: ['PL 9999/2026'], saiu: ['PL 2611/2021'] } };
+    const a = ambiente({ registros: { 83300: feita }, respostas: [ATUAL] });
+    ok((await A.rotinaAuto(EV, a.cfg)).pulou === 'já feita' && !a.execs.length, 'sem `atualizar`, a sessão já preparada não roda de novo');
+    const r = await A.rotinaAuto(EV, a.cfg, { atualizar: true });
+    ok(r.ok && a.execs.length === 1 && a.execs[0].atualizar === true && a.execs[0].sessao.id === 83300, 'com `atualizar`, o painel roda de novo, em modo de atualização');
+    ok(/^🔄 Modo automático: a pauta da sessão de 26\/11, 10h foi republicada — atualizo a pauta no SisPode, gero as notas das matérias novas/.test(a.env[0].texto) && a.env[0].texto !== undefined && !a.edicoes.some(e => e.id === 9),
+      'o grupo recebe um aviso novo (o resumo da primeira rodada não é sobrescrito)');
+    ok(a.env.map(e => e.tipo).join() === 'msg,doc,msg,msg', 'o material sai de novo: PDF, apelidos e itens do Podemos');
+    ok(/\n• Pauta: atualizada no SisPode pela versão republicada — entrou PL 9999\/2026; saiu PL 2611\/2021\. Responsáveis e notas das demais matérias mantidos\.\n/.test(a.edicoes.at(-1).texto), 'o resumo diz o que entrou e o que saiu da pauta do SisPode');
+    const reg = a.fb['/bot/auto_rotinas/83300'];
+    ok(reg.atualizar === true && reg.atualizacoes === 1 && reg.terminadaEm && reg.terminadaEm !== feita.terminadaEm && reg.tentativas === 1, 'o registro conta a atualização e fecha de novo');
+
+    const b = ambiente({ registros: { 83300: { ...feita, terminadaEm: undefined } }, respostas: [ATUAL] });
+    delete b.fb['/bot/auto_rotinas/83300'].terminadaEm;
+    let chamadas = 0;
+    b.cfg.esperar = async () => { if (++chamadas === 2) b.fb['/bot/auto_rotinas/83300'].terminadaEm = '2026-11-25T23:30:00Z'; };
+    const rb = await A.rotinaAuto(EV, b.cfg, { atualizar: true });
+    ok(rb.ok && chamadas === 2 && b.execs.length === 1, 'rotina da mesma sessão ainda rodando: espera ela terminar e então atualiza');
+    const c = ambiente({ registros: { 83300: feita } });
+    c.fb['/bot/auto_rotinas/83300'] = { ...feita, terminadaEm: undefined }; delete c.fb['/bot/auto_rotinas/83300'].terminadaEm;
+    let n = 0; c.cfg.esperar = async () => { n++; };
+    ok((await A.rotinaAuto(EV, c.cfg, { atualizar: true })).pulou === 'em andamento' && n === 60 && !c.execs.length, '…por até 1 hora; depois disso, desiste sem rodar duas vezes ao mesmo tempo');
+  }
+
+  // A mesclagem do painel (worker.rotinaPautaDaSessao, `atualizar`), rodada com o caso de 10/12/2026: a pauta
+  // salva tinha 30 itens; a republicada, 29 — a PEC 287/2016 subiu do 30º para o 7º item e o PL 2611/2021 saiu.
+  console.log('\n== 3d. pauta republicada: a mesclagem no painel ==');
+  {
+    const vm = require('vm');
+    const worker = fs.readFileSync(path.join(RAIZ, 'bot', 'src', 'worker.js'), 'utf8');
+    const ini = worker.indexOf('const pauta = await page.evaluate(') + 'const pauta = await page.evaluate('.length;
+    const fn = worker.slice(ini, worker.indexOf('}, sessao || null, pdf, !!atualizar);') + 1);
+    const chaves = ['REQ-4538-2026', 'REQ-4572-2026', 'REQ-4591-2026', 'PL-6461-2019', 'MSC-513-2026', 'PL-2611-2021', 'PL-1922-2022', 'PEC-287-2016'];
+    const salva = { id: '10-12-2026', titulo: 'Pauta — 10/12/2026', sessaoOficial: { eventoId: '85715', url: 'https://x/codteor=3213900', data: '2026-12-10' },
+      itens: chaves.map((c, i) => { const [sigla, numero, ano] = c.split('-'); return { chave: c, sigla, numero, ano, ordem: i + 1, ementa: 'antiga', analista: c === 'PL-1922-2022' ? '' : `Servidor ${i}`, vinculo: c.startsWith('REQ') ? 'x' : undefined }; }) };
+    const novaOrdem = ['REQ-4538-2026', 'REQ-4572-2026', 'REQ-4591-2026', 'PEC-287-2016', 'PL-6461-2019', 'MSC-513-2026', 'PL-1922-2022', 'PL-9999-2026'];
+    const gravadas = [];
+    const ctx = vm.createContext({
+      FIREBASE_URL: 'https://fb', state: { pauta: null }, console,
+      fetch: async url => ({ ok: true, json: async () => (/\/pautas\.json$/.test(url) ? { '10-12-2026': salva, 'velha': { uploadedAt: '2026-11-01', itens: [{ chave: 'PL-9999-2026', analista: 'Herdeiro' }] } } : null) }),
+      carregarConfig: async () => {}, carregarPautaPorId: async id => { ctx.state.pauta = JSON.parse(JSON.stringify(salva)); ctx.state.pauta.itens.forEach(it => { it.analise = null; it.enriquecimento = { status: 'pendente' }; }); },
+      plenPdfDaSessao: async () => ({ buffer: new ArrayBuffer(4), url: 'https://x/codteor=3214038' }),
+      extrairTextoPdf: async () => 'texto', recuperarLacunasImportacao: async () => null,
+      parsearPauta: () => ({ itens: novaOrdem.map((c, i) => { const [sigla, numero, ano] = c.split('-'); return { sigla, numero, ano, ordem: i + 1, ementa: 'nova' }; }) }),
+      normalizarItem: it => ({ ...it, chave: it.chave || `${it.sigla}-${it.numero}-${it.ano}`, enriquecimento: { status: 'pendente' }, analise: null, analiseStatus: 'sem_analise' }),
+      carregarServidores: async () => ['Servidor 0', 'Servidor 1', 'Herdeiro'],
+      herdarResponsaveis: (itens, pautas, srv) => { for (const it of itens) if (!it.analista && it.chave === 'PL-9999-2026') it.analista = 'Herdeiro'; },
+      distribuirResponsaveis: itens => { for (const it of itens) if (!it.analista) it.analista = 'Sorteado'; },
+      renderizarPauta: () => {}, enriquecerItens: () => {}, fbSalvarPauta: async p => { gravadas.push(JSON.parse(JSON.stringify(p))); },
+      tipoLabel: s => s, sincronizarSessaoDestaques: async () => {},
+    });
+    const rodar = vm.runInContext(`(${fn})`, ctx);
+    const r = await rodar({ id: 85715, data: '2026-12-10', hora: '16:00' }, null, true);
+    const it = gravadas[0] && gravadas[0].itens;
+    ok(r.existente === true && r.pautaId === '10-12-2026' && gravadas.length === 1 && it.map(x => x.chave).join() === novaOrdem.join(), 'a pauta salva da sessão passa a ter a lista e a ordem da versão republicada, com o mesmo id');
+    ok(r.atualizada.entrou.join() === 'PL 9999/2026' && r.atualizada.saiu.join() === 'PL 2611/2021', 'a rotina devolve o que entrou e o que saiu');
+    const por = Object.fromEntries(it.map(x => [x.chave, x]));
+    ok(por['PEC-287-2016'].analista === 'Servidor 7' && por['REQ-4538-2026'].analista === 'Servidor 0' && por['REQ-4538-2026'].vinculo === 'x' && por['PEC-287-2016'].ordem === 4 && por['PEC-287-2016'].ementa === 'nova',
+      'matéria que continua: mantém o responsável e o que a equipe pôs nela, e ganha a posição e os dados da versão nova');
+    ok(por['PL-9999-2026'].analista === 'Herdeiro' && por['PL-1922-2022'].analista === 'Sorteado', 'matéria nova herda o responsável de quem já a acompanhava; sem responsável, vai ao sorteio');
+    ok(gravadas[0].sessaoOficial.url === 'https://x/codteor=3214038' && gravadas[0].sessaoOficial.eventoId === '85715' && gravadas[0].atualizadaEm, 'a pauta passa a apontar para o PDF republicado e registra quando foi atualizada');
+    gravadas.length = 0;
+    const r2 = await rodar({ id: 85715, data: '2026-12-10', hora: '16:00' }, null, false);
+    ok(r2.existente && !r2.atualizada && !gravadas.length, 'sem `atualizar`, a pauta salva fica como está (o comportamento de antes)');
+    ctx.plenPdfDaSessao = async () => null;
+    const r3 = await rodar({ id: 85715, data: '2026-12-10', hora: '16:00' }, null, true);
+    ok(r3.existente && !r3.atualizada && !gravadas.length, 'sem o PDF novo na página da sessão, a pauta salva também fica como está');
+  }
+
   console.log('\n== 4. a ligação com o bot e com a extensão ==');
   {
     const idx = fs.readFileSync(path.join(RAIZ, 'bot', 'index.js'), 'utf8'), worker = fs.readFileSync(path.join(RAIZ, 'bot', 'src', 'worker.js'), 'utf8');
@@ -198,10 +271,12 @@ function ambiente({ ligado = true, respostas = [RESULTADO], ocupadoPor = 0, chav
     ok(/if \(perfil\?\.apiKey\) \{[\s\S]*?gerarEAguardar\(page,/.test(rot) && /montarMensagemApelidos\(\)\.texto/.test(rot) && /podemos: montarMensagemPropPartido\(\)/.test(rot) && /_htmlImpressaoPautaPlenario\(state\.pauta, logo, false\)/.test(rot) && !/\beval\(/.test(rot),
       'o painel gera só com chave, e o material sai das funções da extensão (apelidos, itens do Podemos, PDF); sem eval, que a página da extensão proíbe');
     // tudo o que a rotina chama existe no painel
-    const pag = an + ['plenario-calendario.js', 'ia-comum.js'].map(a => fs.readFileSync(path.join(RAIZ, a), 'utf8')).join('\n');
-    const nomes = ['importarPautaPdf', 'plenPdfDaSessao', 'plenNomeArquivo', 'montarMensagemApelidos', 'montarMensagemPropPartido', 'enriquecerItem', 'carregarPautaPorId', 'prepararApelidos', 'carregarLogoDataUrl', '_htmlImpressaoPautaPlenario', 'gerarTodasAsAnalises', 'carregarConfig', 'tipoLabel'];
+    const pag = an + ['plenario-calendario.js', 'ia-comum.js', 'pauta-parser.js'].map(a => fs.readFileSync(path.join(RAIZ, a), 'utf8')).join('\n');
+    const nomes = ['importarPautaPdf', 'plenPdfDaSessao', 'plenNomeArquivo', 'montarMensagemApelidos', 'montarMensagemPropPartido', 'enriquecerItem', 'carregarPautaPorId', 'prepararApelidos', 'carregarLogoDataUrl', '_htmlImpressaoPautaPlenario', 'gerarTodasAsAnalises', 'carregarConfig', 'tipoLabel',
+      // pauta republicada (atualização)
+      'extrairTextoPdf', 'parsearPauta', 'normalizarItem', 'herdarResponsaveis', 'distribuirResponsaveis', 'carregarServidores', 'enriquecerItens', 'fbSalvarPauta', 'recuperarLacunasImportacao', 'renderizarPauta'];
     const faltam = nomes.filter(n => !new RegExp(`(?:async )?function ${n}\\(`).test(pag));
-    ok(!faltam.length && /const enriquecimentoFalhou = /.test(an) && /<script src="plenario-calendario\.js">/.test(fs.readFileSync(path.join(RAIZ, 'analise.html'), 'utf8')), `as funções que a rotina chama existem na página do Plenário${faltam.length ? ' — faltam: ' + faltam.join(', ') : ''}`);
+    ok(!faltam.length && /const enriquecimentoFalhou = /.test(an) && /<script src="plenario-calendario\.js">/.test(fs.readFileSync(path.join(RAIZ, 'analise.html'), 'utf8')) && /<script src="pauta-parser\.js">/.test(fs.readFileSync(path.join(RAIZ, 'analise.html'), 'utf8')), `as funções que a rotina chama existem na página do Plenário${faltam.length ? ' — faltam: ' + faltam.join(', ') : ''}`);
     const imp = an.slice(an.indexOf('async function importarPautaPdf('), an.indexOf('function normalizarItem('));
     ok(/if \(escolha && escolha\.existente\) \{[\s\S]*?await carregarPautaPorId\(escolha\.existente\);[\s\S]*?if \(!state\.pauta \|\| state\.pauta\.id !== escolha\.existente\) throw new Error\([^)]*\);\s*return 'existente';/.test(imp) && /return mesmaSessao \? \{ existente: idPauta \} : await proximoIdLivre\(idPauta\);/.test(an)
       && imp.indexOf('herdarResponsaveis(state.pauta.itens') > 0 && imp.indexOf('herdarResponsaveis(state.pauta.itens') < imp.indexOf('distribuirResponsaveis(state.pauta.itens'),

@@ -14,7 +14,9 @@
 // Com o modo desligado (o padrão), o bot fica como sempre foi: só a mensagem de convocação.
 //
 // O estado fica no Firebase (/bot/auto), para sobreviver às reinicializações do bot (atualização automática).
-// Cada sessão roda uma vez só: /bot/auto_rotinas/{id da sessão}. Sem conseguir ler esses registros, a rotina não
+// Cada sessão roda uma vez só: /bot/auto_rotinas/{id da sessão}. A exceção é a pauta REPUBLICADA com matéria que
+// entrou ou saiu (10/12/2026): a convocação avisa o grupo e chama a rotina de novo com `atualizar`, que atualiza a
+// pauta no SisPode (mantém responsáveis e notas, acrescenta as novas, tira as que saíram) e prepara as novas. Sem conseguir ler esses registros, a rotina não
 // roda (melhor não fazer que gastar a chave em dobro).
 
 const { fbGet, fbPatch } = require('./firebase');
@@ -49,6 +51,9 @@ const chaveItem = t => String(t || '').toUpperCase().replace(/\s+/g, ' ').trim()
 function textoInicio(ev, temChave) {
   return `⚙️ Modo automático: preparando a ${pautaBR(ev)} — importação${temChave ? ', notas das matérias pendentes' : ''}, PDF, apelidos e itens do Podemos. Aviso aqui quando terminar.`;
 }
+function textoAtualizacao(ev, temChave) {
+  return `🔄 Modo automático: a pauta da ${sessaoBR(ev)} foi republicada — atualizo a pauta no SisPode${temChave ? ', gero as notas das matérias novas' : ''} e mando de novo o PDF, os apelidos e os itens do Podemos. Aviso aqui quando terminar.`;
+}
 function textoProgresso(ev, p) {
   const titulo = p.titulo ? ` — ${p.titulo}` : '';
   if (p.fase === 'notas' && p.aguardando2a) return `⚙️ Modo automático${titulo}: ${p.erro} nota(s) falharam (provedor de IA instável) — tento de novo em ${p.aguardando2a} min. ${p.ok ?? 0}/${p.total ?? '?'} prontas.`;
@@ -66,7 +71,8 @@ function cargaResponsaveis(responsaveis) {
 function textoResumo(ev, r) {
   const semNota = r.numItens - (r.comNota || 0), falhas = (r.notas && r.notas.erro) || 0;
   const L = [`✅ Modo automático — ${r.titulo} (${r.numItens} ${r.numItens === 1 ? 'item' : 'itens'}), ${ev.pdf || ev.ehPdf ? `PDF enviado${ev.por ? ` por ${ev.por}` : ''} no grupo` : sessaoBR(ev)}.`,
-    r.existente ? '• Pauta: já estava no SisPode — mantida como a equipe deixou.' : ev.pdf || ev.ehPdf ? '• Pauta: importada do PDF enviado no grupo.' : '• Pauta: importada do site da Câmara.',
+    r.atualizada ? `• Pauta: atualizada no SisPode pela versão republicada${r.atualizada.entrou.length ? ` — entrou ${r.atualizada.entrou.join(', ')}` : ''}${r.atualizada.saiu.length ? `${r.atualizada.entrou.length ? ';' : ' —'} saiu ${r.atualizada.saiu.join(', ')}` : ''}. Responsáveis e notas das demais matérias mantidos.`
+      : r.existente ? '• Pauta: já estava no SisPode — mantida como a equipe deixou.' : ev.pdf || ev.ehPdf ? '• Pauta: importada do PDF enviado no grupo.' : '• Pauta: importada do site da Câmara.',
     r.semChave ? `• Notas: não gerei (o administrador está sem chave de IA no /config) — ${r.comNota || 0} de ${r.numItens} já tinham nota.`
       : `• Notas: ${r.comNota || 0} de ${r.numItens} com nota${semNota > 0 ? ` — ${semNota} sem nota${falhas ? ` (${falhas} falha(s) na geração)` : ''}: gere no painel ou com /analisar` : ''}.`,
     ...(r.notas && r.notas.segundaRodada ? [`• Segunda tentativa: ${r.notas.segundaRodada.recuperadas} de ${r.notas.segundaRodada.tentadas} nota(s) que tinham falhado saíram na nova rodada.`] : []),
@@ -126,7 +132,7 @@ const MAX_TENTATIVAS = 2;   // a rotina de uma sessão roda uma vez; se o bot re
  * `retomar`: a rotina desta sessão começou e não terminou (o bot reiniciou no meio) — ver retomarRotinasInterrompidas.
  * Devolve { pulou: motivo } | { ok: true, pautaId } | { erro }. Nunca lança.
  */
-async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
+async function rotinaAuto(ev, cfg, { retomar = false, atualizar = false } = {}) {
   const ler = cfg.fbGet || fbGet, gravar = cfg.fbPatch || fbPatch;
   const esperar = cfg.esperar || (ms => new Promise(r => setTimeout(r, ms)));
   if (!(await autoLigado(ler))) return { pulou: 'desligado' };
@@ -140,11 +146,18 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
     if (reg && reg.pautaId) return { pulou: 'já feita' };
     if (reg && reg.iniciadaEm && !reg.terminadaEm && Date.now() - Date.parse(reg.iniciadaEm) < PDF_EM_CURSO_MS) return { pulou: 'em andamento' };
     reg = null;
+  } else if (atualizar && !retomar) {
+    // Pauta republicada: se a rotina desta sessão ainda está rodando, espera ela terminar (até 1 h) e atualiza depois.
+    for (let k = 0; reg && reg.iniciadaEm && !reg.terminadaEm && k < 60; k++) {
+      await esperar(60e3);
+      try { reg = await ler(chave); } catch (_) { /* segue com o que tinha */ }
+    }
+    if (reg && reg.iniciadaEm && !reg.terminadaEm) return { pulou: 'em andamento' };
   } else if (reg && !(retomar && reg.iniciadaEm && !reg.terminadaEm && (reg.tentativas || 1) < MAX_TENTATIVAS)) return { pulou: 'já feita' };
   // Convocação de sessão cuja pauta JÁ foi preparada por um PDF mandado no grupo: não repete — salvo se a pauta
   // da sessão trouxer matéria que não estava naquele PDF (inclusão de proposta), e aí o grupo fica sabendo quais.
   let novasNoPdf = null;
-  if (!ev.pdf && !retomar && cfg.itensDaSessao) {
+  if (!ev.pdf && !retomar && !atualizar && cfg.itensDaSessao) {
     try {
       const daSessao = [...new Set((await cfg.itensDaSessao(ev.id)).map(chaveItem))].filter(Boolean);
       const limite = Date.now() - PDF_VALE_DIAS * 86400e3;
@@ -159,17 +172,21 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
       if (melhor && melhor.fora.length < daSessao.length) novasNoPdf = melhor.fora;
     } catch (e) { console.warn(`[auto] sessão ${ev.id}: não consegui comparar com as pautas enviadas em PDF (${e.message}) — sigo com a rotina.`); }
   }
-  await gravar(chave, { data: ev.data || '', ...(ev.pdf ? { pdf: true, titulo: ev.titulo || '', por: ev.por || '' } : {}), hora: ev.hora || '', iniciadaEm: new Date().toISOString(), tentativas: ((reg && reg.tentativas) || (reg ? 1 : 0)) + 1 }).catch(() => {});
+  const novaAtualizacao = atualizar && !retomar;
+  await gravar(chave, { data: ev.data || '', ...(ev.pdf ? { pdf: true, titulo: ev.titulo || '', por: ev.por || '' } : {}), hora: ev.hora || '', iniciadaEm: new Date().toISOString(),
+    tentativas: novaAtualizacao ? 1 : ((reg && reg.tentativas) || (reg ? 1 : 0)) + 1,
+    ...(novaAtualizacao ? { atualizar: true, atualizacoes: ((reg && reg.atualizacoes) || 0) + 1, terminadaEm: null, erro: null, statusMid: null, statusChat: null } : {}) }).catch(() => {});
 
   const perfil = cfg.perfil ? cfg.perfil() : null;
   // Na retomada, o aviso "preparando…" que ficou no grupo é o mesmo que passa a ser atualizado.
-  let status = reg && reg.statusMid && String(reg.statusChat) === String(destino) ? { message_id: reg.statusMid } : null;
+  let status = !novaAtualizacao && reg && reg.statusMid && String(reg.statusChat) === String(destino) ? { message_id: reg.statusMid } : null;
+  const inicio = () => (atualizar ? textoAtualizacao : textoInicio)(ev, !!(perfil && perfil.apiKey));
   const editar = async t => { if (status) await cfg.api.editMessageText(destino, status.message_id, t).catch(() => {}); };
   const fim = async (patch) => { await gravar(chave, { ...patch, terminadaEm: new Date().toISOString() }).catch(() => {}); };
   try {
-    if (status) await editar(`${textoInicio(ev, !!(perfil && perfil.apiKey))} (Retomando: o bot reiniciou no meio.)`);
+    if (status) await editar(`${inicio()} (Retomando: o bot reiniciou no meio.)`);
     else {
-      status = await cfg.api.sendMessage(destino, textoInicio(ev, !!(perfil && perfil.apiKey)));
+      status = await cfg.api.sendMessage(destino, inicio());
       await gravar(chave, { statusChat: destino, statusMid: status.message_id }).catch(() => {});
     }
     if (novasNoPdf && novasNoPdf.length) await cfg.api.sendMessage(destino, `ℹ️ A pauta da ${sessaoBR(ev)} traz ${novasNoPdf.length === 1 ? 'matéria que não estava' : `${novasNoPdf.length} matérias que não estavam`} na pauta enviada em PDF: ${novasNoPdf.join(', ')}. Por isso preparo de novo (as notas que já existem são aproveitadas).`).catch(() => {});
@@ -181,7 +198,7 @@ async function rotinaAuto(ev, cfg, { retomar = false } = {}) {
       for (let k = 0; k < ESPERA_WORKER_MAX && !(vez = cfg.travar()); k++) await esperar(ESPERA_WORKER_MS);
       if (!vez) throw new Error('o painel ficou ocupado por mais de 40 minutos');
       try {
-        r = await cfg.executar({ perfil, ...(chavesIA.length > 1 ? { chaves: chavesIA } : {}), ...(ev.pdf ? { pdf: ev.pdf } : { sessao: { id: ev.id, data: ev.data, hora: ev.hora || '' } }), onProgress: p => editar(textoProgresso(ev, p)) });
+        r = await cfg.executar({ perfil, ...(chavesIA.length > 1 ? { chaves: chavesIA } : {}), ...(ev.pdf ? { pdf: ev.pdf } : { sessao: { id: ev.id, data: ev.data, hora: ev.hora || '' } }), ...(atualizar ? { atualizar: true } : {}), onProgress: p => editar(textoProgresso(ev, p)) });
       } finally { cfg.destravar(); }
       if (!r.semPdf) break;
       if (i < TENTATIVAS_PDF) await esperar(INTERVALO_PDF_MS);
@@ -234,7 +251,7 @@ async function retomarRotinasInterrompidas(cfg) {
       continue;
     }
     const aindaVem = !!reg.data && `${reg.data}T${reg.hora || '23:59'}` > agora;
-    if (aindaVem && (reg.tentativas || 1) < MAX_TENTATIVAS) { feitas.push({ id, ...(await rotinaAuto(ev, cfg, { retomar: true })) }); continue; }
+    if (aindaVem && (reg.tentativas || 1) < MAX_TENTATIVAS) { feitas.push({ id, ...(await rotinaAuto(ev, cfg, { retomar: true, atualizar: !!reg.atualizar })) }); continue; }
     // não dá mais para retomar: fecha o registro e tira o "preparando…" do grupo
     const motivo = aindaVem ? 'foi interrompida duas vezes' : 'foi interrompida e a sessão já começou';
     if (reg.statusMid && reg.statusChat) await cfg.api.editMessageText(reg.statusChat, reg.statusMid, `⚠️ Modo automático: a preparação da pauta da ${sessaoBR(ev)} ${motivo}. Se ainda for preciso, use /importar, /analisar e /exportar.`).catch(() => {});
@@ -244,4 +261,4 @@ async function retomarRotinasInterrompidas(cfg) {
   return feitas;
 }
 
-module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoProgresso, textoResumo, linhasPareceresNovos, cargaResponsaveis, nomePdf, chaveItem, pautaBR };
+module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoAtualizacao, textoProgresso, textoResumo, linhasPareceresNovos, cargaResponsaveis, nomePdf, chaveItem, pautaBR };

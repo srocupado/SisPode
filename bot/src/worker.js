@@ -295,7 +295,7 @@ function instalarRevezamentoNaPagina(lista) {
  * Devolve { semPdf: true } quando a página da sessão ainda não tem o PDF da pauta; senão
  * { pautaId, titulo, numItens, existente, responsaveis, notas, atualizacoes, semChave, apelidos, podemos: { texto, total }, incertos, pdf }.
  */
-async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, onProgress, timeoutMin = 60 }) {
+async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, atualizar = false, onProgress, timeoutMin = 60 }) {
   const inicio = new Date().toISOString();
   const { browser, page } = await abrirPainel({ perfil });
   const fase = async (f, extra = {}) => { if (onProgress) { try { await onProgress({ fase: f, ...extra }); } catch (_) {} } };
@@ -310,6 +310,12 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
       ['montarMensagemApelidos', () => montarMensagemApelidos], ['montarMensagemPropPartido', () => montarMensagemPropPartido],
       ['enriquecerItem', () => enriquecerItem], ['enriquecimentoFalhou', () => enriquecimentoFalhou],
     ].filter(([, pega]) => { try { return typeof pega() !== 'function'; } catch (_) { return true; } }).map(([n]) => n));
+    // Pauta republicada (10/12/2026): a atualização usa o leitor e a distribuição de responsáveis do próprio painel.
+    if (atualizar) faltando.push(...await page.evaluate(() => [
+      ['extrairTextoPdf', () => extrairTextoPdf], ['parsearPauta', () => parsearPauta], ['normalizarItem', () => normalizarItem],
+      ['herdarResponsaveis', () => herdarResponsaveis], ['distribuirResponsaveis', () => distribuirResponsaveis], ['carregarServidores', () => carregarServidores],
+      ['enriquecerItens', () => enriquecerItens], ['fbSalvarPauta', () => fbSalvarPauta],
+    ].filter(([, pega]) => { try { return typeof pega() !== 'function'; } catch (_) { return true; } }).map(([n]) => n)));
     /* eslint-enable no-undef */
     if (faltando.length) throw new Error(`A extensão mudou — funções não encontradas no painel: ${faltando.join(', ')}. Atualize o bot.`);
     // O painel abre sozinho a última pauta da equipe; a desta sessão só entra depois disso.
@@ -317,7 +323,8 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
     await new Promise(r => setTimeout(r, 1500));
 
     await fase('pauta');
-    const pauta = await page.evaluate(async (ev, pdfEnviado) => {
+    /* eslint-disable no-undef */
+    const pauta = await page.evaluate(async (ev, pdfEnviado, atualizarPauta) => {
       try { await carregarConfig(); } catch (_) {}
       const retrato = existente => ({
         pautaId: state.pauta.id, titulo: state.pauta.nome || state.pauta.titulo || state.pauta.id, numItens: state.pauta.itens.length, existente,
@@ -340,9 +347,46 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
       if (ja) {
         await carregarPautaPorId(ja[0]);
         if (!state.pauta || state.pauta.id !== ja[0]) return { erro: `o painel não conseguiu abrir a pauta "${ja[0]}"` };
+        // PAUTA REPUBLICADA (10/12/2026): a lista passa a ser a da versão nova. A matéria que continua fica com o
+        // responsável e o que a equipe pôs nela; a nova herda o responsável de quem já a acompanhava ou entra no
+        // sorteio; a que saiu deixa a pauta (as notas ficam no banco, indexadas pela matéria). Sem o PDF novo na
+        // página da sessão, fica a pauta como está.
+        let atualizada = null;
+        if (atualizarPauta) {
+          const novoPdf = await plenPdfDaSessao(ev.id);
+          if (novoPdf) {
+            const texto = await extrairTextoPdf(novoPdf.buffer);
+            const parsed = parsearPauta(texto);
+            let lacunas = null;
+            try { lacunas = await recuperarLacunasImportacao(texto, parsed); } catch (_) {}
+            if (!parsed.itens.length) return { erro: 'a pauta republicada foi baixada, mas o leitor não identificou itens nela' };
+            const rot = it => `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
+            const antigos = new Map(state.pauta.itens.map(it => [it.chave, it]));
+            const novos = [];
+            const itens = parsed.itens.map(normalizarItem).map(n => {
+              const velho = antigos.get(n.chave);
+              if (!velho) { novos.push(n); return n; }
+              const it = { ...velho, ...n };
+              if (String(velho.analista || '').trim()) it.analista = velho.analista;
+              return it;
+            });
+            const saiu = state.pauta.itens.filter(it => !itens.some(x => x.chave === it.chave)).map(rot);
+            const servidores = await carregarServidores();
+            try { const r = await fetch(`${FIREBASE_URL}/pautas.json`); if (r.ok) herdarResponsaveis(novos, await r.json(), servidores); } catch (_) {}
+            distribuirResponsaveis(itens, servidores);
+            state.pauta.itens = itens;
+            state.pauta.sessaoOficial = { ...(state.pauta.sessaoOficial || {}), url: novoPdf.url };
+            if (lacunas) state.pauta.lacunas = lacunas; else delete state.pauta.lacunas;
+            state.pauta.atualizadaEm = new Date().toISOString();
+            renderizarPauta();
+            try { enriquecerItens(); } catch (_) {}
+            try { await fbSalvarPauta(state.pauta); } catch (e) { return { erro: `a pauta republicada foi lida, mas não consegui gravá-la no banco (${e.message})` }; }
+            atualizada = { entrou: novos.map(rot), saiu };
+          }
+        }
         // pauta de antes de 03/12/2026 (ou gravada por versão antiga da extensão): garante a sessão dela em Destaques
         if (typeof sincronizarSessaoDestaques === 'function') { try { await sincronizarSessaoDestaques(state.pauta); } catch (_) {} }
-        return retrato(true);
+        return { ...retrato(true), ...(atualizada ? { atualizada } : {}) };
       }
       const pdf = await plenPdfDaSessao(ev.id);
       if (!pdf) return { semPdf: true };
@@ -353,7 +397,8 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
       // gravação confirmada, a pauta podia não chegar ao Firebase e o grupo receber o PDF de uma pauta que não existe.
       if (r !== 'existente') { try { await fbSalvarPauta(state.pauta); } catch (e) { return { erro: `a pauta foi lida, mas não consegui gravá-la no banco (${e.message})` }; } }
       return retrato(r === 'existente');
-    }, sessao || null, pdf);
+    }, sessao || null, pdf, !!atualizar);
+    /* eslint-enable no-undef */
     if (pauta.semPdf) return { semPdf: true };
     if (pauta.erro) throw new Error(pauta.erro);
 

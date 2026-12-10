@@ -51,12 +51,14 @@ ok(api.length === 2 && api[0].sigla === 'REQ' && api[0].alvo.numero === '2167' &
 
 console.log('\n== o ciclo do bot ==');
 let pagina = semPauta;
+let apiPauta = null;   // /eventos/83243/pauta pela API (null = fora do ar)
 const fb = {};
 global.fetch = async (url, init = {}) => {
   url = String(url);
   const json = (o, s = 200) => ({ ok: s < 400, status: s, json: async () => o, text: async () => JSON.stringify(o) });
   const html = h => ({ ok: true, status: 200, text: async () => h });
   if (/firebaseio\.com/.test(url)) return json(null);
+  if (apiPauta && /\/eventos\/83243\/pauta$/.test(url)) return json({ dados: apiPauta });
   if (url.startsWith('https://dadosabertos.camara.leg.br')) return json({}, 503);
   if (/\/agenda\?/.test(url)) return html(agenda);
   if (/evento-legislativo\/83243$/.test(url)) return html(pagina);
@@ -70,7 +72,7 @@ const cfg = {
   api: { sendMessage: async (chat, texto) => { env.push({ chat, texto }); return { message_id: env.length }; } },
   destino: () => 'GRUPO', perfilIA: () => null, agora: () => '2026-11-10T09:00',
   fbGet: async p => (p === '/bot/convocacoes' ? fb : null),
-  fbPatch: async (p, v) => { fb[p.split('/').pop()] = v; return v; },
+  fbPatch: async (p, v) => { const k = p.split('/').pop(); fb[k] = { ...(fb[k] || {}), ...v }; return v; },   // PATCH do Firebase: mescla
 };
 (async () => {
   let m = await C.tickConvocacoes(cfg);
@@ -134,6 +136,66 @@ const cfg = {
     fbGet: async p => (p === '/bot/convocacoes' ? fb3 : null), fbPatch: async (p, v) => { fb3[p.split('/').pop()] = v; return v; } });
   ok(m.length === 0 && env3.length === 0 && !fb3[83243], 'sessão em andamento que o bot nunca anunciou: sem aviso retroativo');
 
+  console.log('\n== pauta republicada depois do anúncio (caso de 10/12/2026) ==');
+  // A sessão de 10/12 foi anunciada às 00h35 com 30 itens; horas depois a Câmara republicou a Ordem do Dia (16h, a
+  // PEC 287/2016 do 30º para o 7º item, o PL 2611/2021 fora) e o vigia, que largava a sessão anunciada, não viu.
+  const real = C.diferencaPauta(
+    ['REQ-4538-2026', 'REQ-4572-2026', 'PL-6461-2019', 'MSC-513-2026', 'PL-2611-2021', 'PL-1922-2022', 'PEC-287-2016'],
+    ['REQ-4538-2026', 'REQ-4572-2026', 'PEC-287-2016', 'PL-6461-2019', 'MSC-513-2026', 'PL-1922-2022']);
+  ok(!real.entrou.length && real.saiu.join() === 'PL-2611-2021' && real.moveu.length === 1 && real.moveu[0].chave === 'PEC-287-2016' && real.moveu[0].de === 7 && real.moveu[0].para === 3,
+    'a diferença do caso real: saiu o PL 2611/2021 e só a PEC 287/2016 mudou de posição (os itens empurrados uma casa não contam)');
+  const novo = C.diferencaPauta(['A-1-2026', 'B-1-2026'], ['C-1-2026', 'A-1-2026', 'B-1-2026']);
+  ok(novo.entrou.join() === 'C-1-2026' && !novo.saiu.length && !novo.moveu.length, 'item novo no topo: entrou, e ninguém "mudou de posição"');
+  const txt = C.montarAtualizada({ data: '2026-12-10', hora: '16:00', nome: 'Sessão Deliberativa Extraordinária Semipresencial' }, real,
+    { rotulos: { 'PL-2611-2021': 'PL 2611/2021 (Apelido X)', 'PEC-287-2016': 'PEC 287/2016 (Reforma da Previdência)' }, antes: { hora: '11:00', data: '2026-12-10' }, linhas: ['1. Urgência ao PL 5294/2025 (Tecnologia social)'] });
+  ok(txt === '🔄 *PAUTA ATUALIZADA – SESSÃO EXTRAORDINÁRIA – QUINTA-FEIRA (10/12) – 16h*\n\n🕒 *Horário alterado:* de 11h para 16h\n\n➖ *Saiu*\n• PL 2611/2021 (Apelido X)\n\n↕️ *Mudou de posição*\n• PEC 287/2016 (Reforma da Previdência): do 7º para o 3º item\n\n🗒️  *Pauta*\n1. Urgência ao PL 5294/2025 (Tecnologia social)',
+    'o aviso: cabeçalho no formato do WhatsApp, horário, o que saiu, o que mudou de posição e a pauta inteira');
+  ok(/\n\n🗒️  \*A pauta não mudou\.\*$/.test(C.montarAtualizada({ data: '2026-12-10', hora: '16:00', nome: 'Sessão Deliberativa' }, { entrou: [], saiu: [], moveu: [] }, { antes: { hora: '11:00' } })),
+    'só o horário mudou: o aviso diz que a pauta não mudou');
+
+  // O ciclo: a sessão 83243 já foi anunciada com a pauta (5 itens, registro do primeiro bloco).
+  const base5 = (fb[83243].itens || []).map(x => x.c);
+  ok(base5.length === 5 && fb[83243].itens.every(x => x.c && x.r && !/^\d+\./.test(x.r)) && /\(Cria a Política Nacional de Cuidados Paliativos\)$/.test(fb[83243].itens[0].r),
+    'o anúncio com pauta guarda a lista anunciada (matéria e "o que será votado (apelido)", sem o número)');
+  const repub = [itens[4], itens[0], itens[2], itens[3]].map((it, k) => ({ ordem: k + 1, titulo: `${it.sigla} ${it.numero}/${it.ano}`, proposicao_: { siglaTipo: it.sigla, numero: Number(it.numero), ano: Number(it.ano), ementa: it.ementa } }));
+  repub.push({ ordem: 5, titulo: 'PL 9999/2026', proposicao_: { siglaTipo: 'PL', numero: 9999, ano: 2026, ementa: 'Institui o programa de teste.' } });
+  const env4 = [], atual = [];
+  const cfg4 = { ...cfg, api: { sendMessage: async (chat, texto) => { env4.push(texto); return {}; } }, aoAtualizarPauta: async (ev, dif) => { atual.push({ id: ev.id, dif }); } };
+  // O anúncio leu a página da sessão; a conferência lê primeiro a API, que segue a ordem do PDF. Mesma lista em
+  // outra ordem, vinda de outra fonte: não é mudança — a lista registrada passa a ser a da API, sem aviso.
+  ok(fb[83243].fonte === 'portal', 'o registro diz de que fonte veio a lista anunciada');
+  apiPauta = [itens[1], itens[0], itens[2], itens[3], itens[4]].map((it, k) => ({ ordem: k + 1, titulo: `${it.sigla} ${it.numero}/${it.ano}`, proposicao_: { siglaTipo: it.sigla, numero: Number(it.numero), ano: Number(it.ano), ementa: it.ementa } }));
+  m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
+  ok(m.length === 0 && env4.length === 0 && fb[83243].fonte === 'api' && fb[83243].itens[0].c === base5[1] && /Paliativos/.test(fb[83243].itens[1].r),
+    'a mesma pauta lida pela API em outra ordem: sem aviso; a lista registrada passa a ser a da API (com os apelidos do anúncio)');
+  const ordemApi = fb[83243].itens.map(x => x.c);
+  pagina = semPauta; apiPauta = repub;   // a pauta republicada
+  m = await C.tickConvocacoes(cfg4);
+  ok(m.length === 0 && env4.length === 0, 'mudança vista pela primeira vez: ainda não avisa (confirma no ciclo seguinte)');
+  m = await C.tickConvocacoes(cfg4);
+  await new Promise(r => setTimeout(r, 20));
+  const t4 = env4[0] || '';
+  ok(m.length === 1 && /^🔄 \*PAUTA ATUALIZADA – SESSÃO EXTRAORDINÁRIA – TERÇA-FEIRA \(10\/11\) – 13h55\*\n\n➕ \*Entrou\*\n• PL 9999\/2026 \(Institui o programa de teste\)\n\n➖ \*Saiu\*\n• PL /.test(t4),
+    'confirmada: o grupo recebe "PAUTA ATUALIZADA" com o que entrou e o que saiu');
+  ok(ordemApi[4] === 'PL-5815-2025' && /↕️ \*Mudou de posição\*\n• PL 5815\/2025 \([^)]*\): do 5º para o 1º item/.test(t4) && /🗒️  \*Pauta\*\n1\. PL 5815\/2025 [\s\S]*\n5\. PL 9999\/2026 /.test(t4), '…o que mudou de posição e a pauta nova inteira, numerada');
+  ok(atual.length === 1 && atual[0].id === 83243 && atual[0].dif.entrou.join() === 'PL-9999-2026' && atual[0].dif.saiu.length === 1, 'entrou e saiu matéria: o modo automático é chamado para atualizar a pauta no SisPode');
+  ok(fb[83243].itens.map(x => x.c).join() === repub.map(d => d.titulo.replace(' ', '-').replace('/', '-')).join() && fb[83243].atualizacoes === 1, 'o registro passa a ser a pauta nova');
+  m = await C.tickConvocacoes(cfg4);
+  ok(m.length === 0 && env4.length === 1 && atual.length === 1, 'o ciclo seguinte não repete');
+  apiPauta = null;   // as duas fontes sem itens (fora do ar)
+  m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
+  ok(m.length === 0 && env4.length === 1, 'pauta ilegível nunca vira "saíram todos"');
+  apiPauta = repub.slice(0, 4);   // um item a menos num ciclo só…
+  m = await C.tickConvocacoes(cfg4);
+  apiPauta = repub;              // …e de volta no seguinte
+  m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
+  ok(m.length === 0 && env4.length === 1, 'leitura diferente num ciclo só (página pela metade) não vira aviso');
+  // registro de antes desta versão (sem a lista): ganha a lista em silêncio
+  delete fb[83243].itens; C._limparMemoria && C._limparMemoria();
+  m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
+  ok(m.length === 0 && env4.length === 1 && (fb[83243].itens || []).length === 5, 'registro antigo, sem a lista anunciada: guarda a lista atual e não avisa (não há com o que comparar)');
+  apiPauta = null;
+
   console.log('\n== formato do WhatsApp ==');
   const md = W.payloadWhatsApp('sendMessage', { chat_id: 1, text: 'Anunciado o *PL 1/2026* — veja [a pauta](https://x.y/p)', parse_mode: 'Markdown' });
   ok(md.text === 'Anunciado o *PL 1/2026* — veja a pauta (https://x.y/p)' && !('parse_mode' in md), 'Markdown do Telegram: texto puro, asteriscos visíveis, link por extenso');
@@ -151,6 +213,7 @@ const cfg = {
   const idx = fs.readFileSync(path.join(RAIZ, 'bot', 'index.js'), 'utf8');
   ok(/bot\.api\.config\.use\(\(prev, method, payload, signal\) => prev\(method, payloadWhatsApp\(method, payload\), signal\)\)/.test(idx), 'index.js aplica o formato a toda chamada da API');
   ok(/iniciarConvocacoes\(\{/.test(idx), 'index.js liga a vigia de convocações');
+  ok(/aoAtualizarPauta: ev => rotinaAuto\(ev, cfgAuto, \{ atualizar: true \}\)/.test(idx), 'index.js liga a pauta republicada ao modo automático, em modo de atualização');
 
   console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
