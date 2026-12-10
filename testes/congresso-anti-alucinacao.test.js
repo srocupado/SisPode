@@ -111,7 +111,7 @@ Altera a Lei nº 15.346, de 14 de janeiro de 2026.`;
   // ------------------------------------------------------------------ e: PLN
   console.log('\n== e. verificação por IA — PLN ==');
   av('app.sessaoAtiva = { id: "p_1", plns: [], vetos: [], vetoKeys: new Set() };');
-  av('baixarArrayBuffer = async () => new ArrayBuffer(8); extrairTextoPdf = async () => __fontePdf;');
+  av('baixarArrayBuffer = async () => new ArrayBuffer(8); extrairTextoPdf = async () => __fontePdf; extrairPaginasPdf = async () => [__fontePdf];');
   ctx.__fontePdf = FONTE_PLN.repeat(3);
   ctx.__ia.analisePln = 'Abre crédito de R$ 13.186.131,00 para a ação 21H0. O total chega a R$ 185,55 bilhões.';
   ctx.__ia.verificador = () => '```json\n{"itens":[{"onde":"análise","trecho":"O total chega a R$ 185,55 bilhões","motivo":"o documento traz R$ 149,44 bilhões"},{"onde":"análise","trecho":"frase que não está no texto","motivo":"x"}]}\n```';

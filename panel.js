@@ -2823,22 +2823,30 @@ Responda APENAS com JSON válido, sem markdown:
 }
 
 // ---------- EXPORTAÇÃO WHATSAPP ----------
+/**
+ * A mensagem do destaque para o WhatsApp (formato pedido pela Liderança em 10/12/2026): "VOTAÇÃO NOMINAL" sem os dois-pontos,
+ * uma linha em branco e o cabeçalho do destaque em negrito. O WhatsApp só aplica o negrito se não houver espaço colado ao
+ * asterisco e se o trecho ficar numa linha só: por isso o cabeçalho é aparado e tem as quebras de linha trocadas por espaço.
+ */
+function textoZapDestaque(d) {
+  const cabecalho = [d.numero, d.autoria, d.descricao].map(x => String(x || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' - ');
+  return [
+    `*VOTAÇÃO NOMINAL*`,
+    ``,
+    cabecalho ? `*${cabecalho}*` : '',
+    ``,
+    d.explicacao ? d.explicacao : `_(explicação não preenchida)_`,
+    ``,
+    `*Orientação:* ${d.orientacao || ''}`,
+  ].join('\n');
+}
+
 async function exportarWhatsapp() {
   const d    = app.destinqueAtivo;
   const prop = app.proposicaoAtiva;
   if (!d || !prop) return;
 
-  // Monta o texto no formato solicitado
-  const linhas = [
-    `*VOTAÇÃO NOMINAL:*`,
-    `${d.numero} - ${d.autoria} - ${d.descricao || ''}`,
-    ``,
-    d.explicacao ? d.explicacao : `_(explicação não preenchida)_`,
-    ``,
-    `*Orientação:* ${d.orientacao || ''}`,
-  ];
-
-  const texto = linhas.join('\n');
+  const texto = textoZapDestaque(d);
 
   try {
     await navigator.clipboard.writeText(texto);
