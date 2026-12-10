@@ -2829,6 +2829,8 @@ if (MONITOR_ATIVO) {
     perfilIA: () => getPerfil(ADMIN_USER_ID),   // apelidos por IA na chave do admin
     // Modo automático (/auto on): convocação com pauta → importa, analisa as pendentes e manda o material ao grupo.
     aoAnunciarComPauta: ev => rotinaAuto(ev, cfgAuto),
+    // Pauta republicada com matéria que entrou ou saiu: atualiza a pauta no SisPode e prepara as novas.
+    aoAtualizarPauta: ev => rotinaAuto(ev, cfgAuto, { atualizar: true }),
   });
   // Rotina que o bot deixou pela metade ao reiniciar (uma atualização no meio): retoma se a sessão ainda não começou.
   setTimeout(() => { retomarRotinasInterrompidas(cfgAuto).catch(e => console.warn('[auto] retomada falhou:', e.message)); }, 20e3);

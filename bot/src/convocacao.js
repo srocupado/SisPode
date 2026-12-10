@@ -21,6 +21,13 @@
 // sessão anunciada sem pauta segue vigiada depois da hora marcada, até encerrar: saindo a pauta, o grupo recebe
 // "PUBLICADA A ORDEM DO DIA" com os itens (não a convocação de novo) e o modo automático é disparado. Sessão em
 // andamento que o bot nunca anunciou continua sem aviso retroativo.
+// Pauta REPUBLICADA depois do anúncio (10/12/2026): a sessão de 10/12 foi anunciada às 00h35 com 30 itens e,
+// horas depois, a Câmara republicou a Ordem do Dia — sessão às 16h, a PEC 287/2016 do 30º para o 7º item e o
+// PL 2611/2021 fora. O vigia largava a sessão assim que a anunciava com pauta, e ninguém soube. Agora a sessão
+// anunciada segue vigiada até encerrar: mudou a lista de itens (entrou, saiu, mudou de posição) ou o horário, o
+// grupo recebe "PAUTA ATUALIZADA" com o que mudou e a pauta inteira, e o modo automático atualiza a pauta no
+// SisPode e prepara as matérias novas. A mudança só é anunciada quando aparece igual em dois ciclos seguidos (uma
+// leitura parcial da página não vira aviso), e lista vazia nunca conta como "saíram todos".
 //
 // Fontes: a agenda do portal (camara.leg.br/agenda, categoria Plenário, de hoje
 // a +7 dias) e, se ela falhar, a API de Dados Abertos; a pauta pela página da
@@ -98,6 +105,45 @@ function cabecalhoPublicada(ev) {
 }
 function montarPublicada(ev, linhas) {
   return cabecalhoPublicada(ev) + '\n\n🗒️  *Pauta*\n' + linhas.join('\n');
+}
+
+/**
+ * O que mudou entre duas listas de chaves (na ordem da pauta): { entrou, saiu, moveu: [{ chave, de, para }] }.
+ * "Mudou de posição" é só a matéria que saiu da sequência das demais (fora da maior subsequência comum): um item
+ * novo no meio empurra os de baixo uma casa, e isso não é mudança de posição deles. Posições começam em 1.
+ */
+function diferencaPauta(antes, depois) {
+  antes = (antes || []).filter(Boolean); depois = (depois || []).filter(Boolean);
+  const A = new Set(antes), D = new Set(depois);
+  const entrou = depois.filter(c => !A.has(c)), saiu = antes.filter(c => !D.has(c));
+  const ca = antes.filter(c => D.has(c)), cd = depois.filter(c => A.has(c));
+  const L = Array.from({ length: ca.length + 1 }, () => new Array(cd.length + 1).fill(0));
+  for (let i = ca.length - 1; i >= 0; i--) for (let j = cd.length - 1; j >= 0; j--)
+    L[i][j] = ca[i] === cd[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const fixos = new Set();
+  for (let i = 0, j = 0; i < ca.length && j < cd.length;) {
+    if (ca[i] === cd[j]) { fixos.add(ca[i]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++;
+  }
+  const moveu = cd.filter(c => !fixos.has(c)).map(c => ({ chave: c, de: antes.indexOf(c) + 1, para: depois.indexOf(c) + 1 }));
+  return { entrou, saiu, moveu };
+}
+const dataBR = iso => (iso ? iso.split('-').reverse().slice(0, 2).join('/') : '');
+/**
+ * Aviso de pauta republicada. `rotulos`: chave → "o que será votado (apelido)"; `antes`: { hora, data } do anúncio
+ * anterior (só entra o que mudou e era conhecido); `linhas`: a pauta inteira, numerada (vazia = a lista não mudou).
+ */
+function montarAtualizada(ev, dif, { rotulos = {}, antes = {}, linhas = [] } = {}) {
+  const h = horaBR(ev.hora);
+  const partes = [];
+  if (antes.data && ev.data && antes.data !== ev.data) partes.push(`📅 *Data alterada:* de ${dataBR(antes.data)} para ${dataBR(ev.data)}`);
+  if (antes.hora && ev.hora && antes.hora !== ev.hora) partes.push(`🕒 *Horário alterado:* de ${horaBR(antes.hora)} para ${h}`);
+  const r = c => rotulos[c] || c.replace(/^([A-Z]+)-(\d+)-(\d{4})$/, '$1 $2/$3');
+  if (dif.entrou.length) partes.push('➕ *Entrou*\n' + dif.entrou.map(c => `• ${r(c)}`).join('\n'));
+  if (dif.saiu.length) partes.push('➖ *Saiu*\n' + dif.saiu.map(c => `• ${r(c)}`).join('\n'));
+  if (dif.moveu.length) partes.push('↕️ *Mudou de posição*\n' + dif.moveu.map(m => `• ${r(m.chave)}: do ${m.de}º para o ${m.para}º item`).join('\n'));
+  if (linhas.length) partes.push('🗒️  *Pauta*\n' + linhas.join('\n'));
+  else partes.push('🗒️  *A pauta não mudou.*');
+  return `🔄 *PAUTA ATUALIZADA – ${tipoSessao(ev.nome)} – ${diaDaSessao(ev)}${h ? ` – ${h}` : ''}*\n\n` + partes.join('\n\n');
 }
 // Sessão SEMIPRESENCIAL (pedido de 10/11/2026): logo depois da convocação, um
 // segundo aviso — presença e voto pelo app Infoleg. Vai só no 1º anúncio da
@@ -224,15 +270,23 @@ async function sessoesProximas(hoje) {
   }
 }
 
-/** Itens da pauta da sessão (vazio = não publicada). Página da sessão; sem itens nela, a API. */
-async function pautaDaSessao(id) {
-  let itens = [];
-  try { itens = itensDoPortal(await PORTAL.pautaEventoPortal(id, { fresco: true })); } catch (_) {}
-  if (!itens.length) {
-    try { itens = itensDaApi((await getJson(`${API}/eventos/${id}/pauta`)).dados); } catch (_) {}
+/**
+ * Itens da pauta da sessão (vazio = não publicada) e a fonte deles. Página da sessão; sem itens nela, a API. Com
+ * `apiPrimeiro`, a ordem se inverte: para conferir republicação, a ORDEM importa, e só a API a segue fielmente — em
+ * 10/12/2026 a página da sessão listava a PEC 287/2016 em último lugar quando o PDF e a API já a punham em 7º.
+ */
+async function pautaDaSessaoComFonte(id, { apiPrimeiro = false } = {}) {
+  const fontes = [
+    ['portal', async () => itensDoPortal(await PORTAL.pautaEventoPortal(id, { fresco: true }))],
+    ['api', async () => itensDaApi((await getJson(`${API}/eventos/${id}/pauta`)).dados)],
+  ];
+  if (apiPrimeiro) fontes.reverse();
+  for (const [fonte, ler] of fontes) {
+    try { const itens = await ler(); if (itens.length) return { itens, fonte }; } catch (_) {}
   }
-  return itens;
+  return { itens: [], fonte: '' };
 }
+async function pautaDaSessao(id) { return (await pautaDaSessaoComFonte(id)).itens; }
 
 /**
  * Ficha de uma proposição para o apelido: { ementa, ementaDetalhada, indexacao }. API (lista + detalhe: só o
@@ -305,6 +359,68 @@ async function linhasDaPauta(itens, opts) {
 // ---------- Vigia ----------
 
 let _cfg = null, _timer = null, _rodando = false;
+// Mudança vista uma vez e ainda não anunciada: id → assinatura. Só vira aviso se o ciclo seguinte vir a mesma.
+const _candidatas = new Map();
+/** O que se guarda da pauta anunciada: chave e "o que será votado (apelido)" de cada item, na ordem. */
+const registroItens = (itens, linhas) => itens.map((it, i) => ({ c: chaveDe(it), r: String((linhas && linhas[i]) || linhaItem(it, '', 0)).replace(/^\d+\.\s*/, '') }));
+
+/**
+ * Sessão já anunciada com pauta: a pauta (ou o horário) mudou? Devolve o texto enviado, ou null. Registro sem a
+ * lista de itens (anúncio de antes desta versão) só ganha a lista, sem aviso — não há com o que comparar.
+ */
+async function vigiarAtualizacao(ev, ja, cfg, destino, gravar) {
+  const id = String(ev.id);
+  const { itens, fonte } = await pautaDaSessaoComFonte(ev.id, { apiPrimeiro: true });
+  if (!itens.length) return null;   // fonte fora do ar ou página sem itens: nunca "saíram todos"
+  const novas = itens.map(chaveDe);
+  if (!Array.isArray(ja.itens)) {
+    const base = { itens: registroItens(itens), hora: ev.hora || '', data: ev.data || '', fonte };
+    _anunciadas.set(id, { ...ja, ...base });
+    await gravar(`/bot/convocacoes/${ev.id}`, base).catch(e => console.warn(`[convocacao] base da pauta da sessão ${ev.id} não foi salva: ${e.message}`));
+    return null;
+  }
+  const antes = ja.itens.map(x => x && x.c);
+  const dif = diferencaPauta(antes, novas);
+  // Lista lida de outra fonte que a do registro: a ordem das duas não é comparável (a página da sessão não segue a
+  // ordem do PDF). Vale só o que entrou e o que saiu; sem isso, a lista registrada passa a ser a desta fonte, calada.
+  const mesmaFonte = !ja.fonte || ja.fonte === fonte;
+  if (!mesmaFonte) dif.moveu = [];
+  const mudouItens = !!(dif.entrou.length || dif.saiu.length || dif.moveu.length);
+  const mudouHora = !!(ja.hora && ev.hora && ja.hora !== ev.hora) || !!(ja.data && ev.data && ja.data !== ev.data);
+  if (!mudouItens && !mudouHora) {
+    _candidatas.delete(id);
+    if (!mesmaFonte || !ja.fonte) {
+      const base = { itens: registroItens(itens).map(x => ({ ...x, r: (ja.itens.find(y => y && y.c === x.c) || x).r })), fonte };
+      _anunciadas.set(id, { ...ja, ...base });
+      await gravar(`/bot/convocacoes/${ev.id}`, base).catch(() => {});
+    }
+    return null;
+  }
+  const assinatura = JSON.stringify([novas, ev.hora || '', ev.data || '', fonte]);
+  if (_candidatas.get(id) !== assinatura) { _candidatas.set(id, assinatura); return null; }   // confirma no próximo ciclo
+  _candidatas.delete(id);
+
+  let linhas = [];
+  if (mudouItens) {
+    let pautaImportada = null;
+    try { pautaImportada = await pautaAtualImportada(); } catch (_) {}
+    linhas = await linhasDaPauta(itens, { perfil: cfg.perfilIA ? cfg.perfilIA() : null, pautaImportada });
+  }
+  const novo = registroItens(itens, linhas.length ? linhas : null);
+  const rotulos = Object.fromEntries([...ja.itens.filter(x => x && x.c).map(x => [x.c, x.r]), ...(linhas.length ? novo.map(x => [x.c, x.r]) : [])]);
+  const texto = montarAtualizada(ev, dif, { rotulos, antes: { hora: ja.hora, data: ja.data }, linhas });
+  await cfg.api.sendMessage(destino, texto);
+  const reg = { itens: linhas.length ? novo : ja.itens, hora: ev.hora || '', data: ev.data || '', fonte: linhas.length ? fonte : (ja.fonte || fonte), atualizadaEm: new Date().toISOString(), atualizacoes: (ja.atualizacoes || 0) + 1 };
+  _anunciadas.set(id, { ...ja, ...reg });
+  await gravar(`/bot/convocacoes/${ev.id}`, reg).catch(e => console.warn(`[convocacao] registro da atualização da sessão ${ev.id} não foi salvo: ${e.message}`));
+  // Entrou ou saiu matéria: o modo automático atualiza a pauta no SisPode e prepara as novas. Só a ordem ou o
+  // horário mudou: nada a refazer.
+  if ((dif.entrou.length || dif.saiu.length) && cfg.aoAtualizarPauta) {
+    Promise.resolve().then(() => cfg.aoAtualizarPauta(ev, dif)).catch(e => console.warn(`[convocacao] atualização da pauta da sessão ${ev.id} falhou: ${e.message}`));
+  }
+  console.log(`[convocacao] sessão ${ev.id}: pauta atualizada (entrou ${dif.entrou.length}, saiu ${dif.saiu.length}, mudou de posição ${dif.moveu.length}${mudouHora ? ', horário' : ''}).`);
+  return texto;
+}
 // O que ESTE processo já anunciou: id → { comPauta }. O registro no Firebase cobre os
 // reinícios; este cobre a gravação que falha — sem ele, mensagem enviada + gravação
 // recusada = a mesma convocação de novo a cada 5 min (revisão de 11/11/2026).
@@ -328,21 +444,28 @@ async function tickConvocacoes(cfg = _cfg) {
   for (const ev of [...porComecar, ...emCurso]) {
     const andando = emCurso.includes(ev);
     const ja = reg[ev.id] || _anunciadas.get(String(ev.id));
-    if (ja && ja.comPauta) continue;
+    // anunciada com pauta: segue vigiada, para o caso de a Câmara republicar a pauta (o que este processo enviou por
+    // último vale mais que o registro: a gravação dele pode ter falhado)
+    if (ja && ja.comPauta) {
+      try { const t = await vigiarAtualizacao(ev, { ...ja, ...(_anunciadas.get(String(ev.id)) || {}) }, cfg, destino, gravar); if (t) enviadas.push(t); }
+      catch (e) { console.warn(`[convocacao] conferência da pauta da sessão ${ev.id} falhou: ${e.message}`); }
+      continue;
+    }
     if (andando && !ja) continue;   // sessão em andamento que o bot nunca anunciou: sem aviso retroativo
-    const itens = await pautaDaSessao(ev.id);
+    const { itens, fonte } = await pautaDaSessaoComFonte(ev.id);
     if (ja && !itens.length) continue;   // já avisada sem pauta; a pauta ainda não saiu
     let pautaImportada = null;
     if (itens.length) { try { pautaImportada = await pautaAtualImportada(); } catch (_) {} }
     const linhas = itens.length ? await linhasDaPauta(itens, { perfil: cfg.perfilIA ? cfg.perfilIA() : null, pautaImportada }) : [];
     const texto = andando ? montarPublicada(ev, linhas) : montarMensagem(ev, linhas);
     await cfg.api.sendMessage(destino, texto);
-    _anunciadas.set(String(ev.id), { comPauta: linhas.length > 0 });
+    const base = linhas.length ? { itens: registroItens(itens, linhas), hora: ev.hora || '', data: ev.data || '', fonte } : {};
+    _anunciadas.set(String(ev.id), { comPauta: linhas.length > 0, ...base });
     if (!ja && ehSemipresencial(ev)) {
       await cfg.api.sendMessage(destino, AVISO_SEMIPRESENCIAL)
         .catch(e => console.warn(`[convocacao] aviso de semipresencial da sessão ${ev.id} falhou: ${e.message}`));
     }
-    await gravar(`/bot/convocacoes/${ev.id}`, { data: ev.data, hora: ev.hora, comPauta: linhas.length > 0, enviadaEm: new Date().toISOString(), ...(andando ? { pautaComSessaoEmCurso: true } : {}) })
+    await gravar(`/bot/convocacoes/${ev.id}`, { data: ev.data, hora: ev.hora, comPauta: linhas.length > 0, enviadaEm: new Date().toISOString(), ...base, ...(andando ? { pautaComSessaoEmCurso: true } : {}) })
       .catch(e => console.warn(`[convocacao] registro da sessão ${ev.id} não foi salvo: ${e.message}`));
     enviadas.push(texto);
     // Convocação COM pauta: é o gatilho do modo automático (/auto), que roda por conta própria — leva minutos e
@@ -373,5 +496,7 @@ function iniciarConvocacoes(cfg) {
 module.exports = {
   iniciarConvocacoes, tickConvocacoes, AVISO_SEMIPRESENCIAL, ehSemipresencial,
   ehSessaoDeliberativa, ehConvocada, ehEmCurso, tipoSessao, cabecalho, cabecalhoPublicada, montarMensagem, montarPublicada, itensDoPortal, itensDaApi, alvoDaUrgencia,
+  diferencaPauta, montarAtualizada,
+  _limparMemoria: () => { _anunciadas.clear(); _candidatas.clear(); },   // só para os testes (simula o bot reiniciado)
   linhaItem, apelidoFallback, promptApelido, textoPromptApelido, APELIDO_SEM_INFORMACAO, apelidoDoItem, fichaDe, normalizarReferencias, agoraSP,
 };
