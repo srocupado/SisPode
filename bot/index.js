@@ -32,6 +32,7 @@ const { fazerBackup, listarBackups, restaurarFaltantes } = require('./src/backup
 const { consultarPauta, listarReunioesDeliberativas, varrerComissoesPartido } = require('./src/comissoes');
 const { resumoOradoresDaData } = require('./src/oradores');
 const { faltamVotar, formatarFaltantes, formatarFaltantesTexto } = require('./src/faltamvotar');
+const CELULARES = require('./src/celulares');
 const { montarFicha, formatarFatos, resumirFicha } = require('./src/materia');
 const { abrirAta, ataAberta, anotar, apagarNota, descartarAta, fecharAta, ultimaAtaFechada, listarNotas, gerarMensagem, diaBR: diaBRAta, horaBR: horaBRAta } = require('./src/ata');
 const { aplicarUpdate, statusUpdate } = require('./src/autoupdate');
@@ -92,6 +93,7 @@ const TEXTO_AJUDA =
   '/votacao [dd/mm/aaaa] — votações nominais do Plenário; gera a IMAGEM do placar da bancada\n' +
   '/quorum — presença AO VIVO no Plenário (painel público do app Infoleg)\n' +
   '/oradores [dd/mm/aaaa] [filtro] — quem falou/foi chamado/aguarda para falar na sessão, por lista (Breves, Lideranças, Discussão/Encaminhamento). Ex.: /oradores · /oradores 15/07/2026 · /oradores breves\n' +
+  '/celulares — (admin, privado) cadastra os celulares da bancada, que saem ao lado do nome na lista de quem falta votar; /celular Nome número corrige um\n' +
   '/faltamvotar — na votação NOMINAL aberta, quem do Podemos ainda não votou. Admin: /faltamvotar auto on|off — acompanhamento automático: desde a abertura da votação, uma mensagem no grupo com quem do Podemos falta, atualizada a cada 5 segundos\n' +
   '/regimento <artigo|dúvida> (ou /ri) — texto VIGENTE do Regimento Interno. Ex.: /ri 95 · /ri verificação de votação · /ri quantas assinaturas para CPI\n' +
   '/ata — modo de anotação da Reunião de Líderes: você vai escrevendo (ou ditando) o que for definido e, ao final, eu monto a mensagem pronta para repassar aos deputados no WhatsApp. /ata ver · /ata apagar 3 · /ata fim · /ata ultima\n' +
@@ -1951,6 +1953,57 @@ async function responderFaltantes(ctx, { textoLivre = false } = {}) {
 }
 bot.command('faltamvotar', cmdFaltamVotar);
 
+// CELULARES DA BANCADA (11/12/2026; ver src/celulares.js): o número sai ao lado do nome na lista de quem falta votar.
+// Só o administrador, só no privado — os números ficam no servidor do bot, nunca no Firebase.
+function soAdminNoPrivado(ctx) {
+  if (String(ctx.from.id) !== ADMIN_USER_ID) return 'Só o administrador cadastra os celulares da bancada.';
+  if (ctx.chat.type !== 'private') return 'Os celulares da bancada são cadastrados só no privado: me chame no chat direto.';
+  return '';
+}
+bot.command('celulares', async ctx => {
+  const bloqueio = soAdminNoPrivado(ctx);
+  if (bloqueio) return ctx.reply(bloqueio);
+  const texto = String(ctx.match || '').trim();
+  if (!texto) {
+    const todos = Object.values(CELULARES.listarCelulares()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    const bancada = await CELULARES.bancadaPodemos();
+    const sem = bancada ? bancada.filter(d => !CELULARES.celularDe(d.nome)).map(d => `${d.nome} (${d.uf})`) : [];
+    return responderLongo(ctx,
+      `📇 Celulares da bancada: ${todos.length} cadastrado(s).\n\n` +
+      (todos.length ? todos.map(c => `• ${c.nome} – ${c.numero}`).join('\n') + '\n\n' : '') +
+      (sem.length ? `Sem celular (${sem.length}): ${sem.join(', ')}.\n\n` : '') +
+      'Para cadastrar, mande /celulares seguido da lista, uma linha por deputado:\n' +
+      '/celulares\nMarreca Filho – (98) 98765-4321\nTiago Dimas – 63 99876-5432\n\n' +
+      'Para um só: /celular Nome número · para apagar: /celular Nome apagar');
+  }
+  const { itens, invalidas } = CELULARES.lerLista(texto);
+  if (!itens.length) return ctx.reply('Não reconheci nenhuma linha no formato "Nome – número". Exemplo:\n/celulares\nMarreca Filho – (98) 98765-4321');
+  const bancada = await CELULARES.bancadaPodemos();
+  const { aceitos, desconhecidos } = CELULARES.conferirComBancada(itens, bancada);
+  if (aceitos.length) CELULARES.salvarCelulares(aceitos, nomeDe(ctx));
+  const L = [`✅ ${aceitos.length} celular(es) gravado(s).`];
+  if (!bancada) L.push('⚠️ A Câmara não respondeu: os nomes foram gravados como vieram, sem conferir com a bancada. Eles precisam ser iguais aos do painel de votação.');
+  if (desconhecidos.length) L.push(`❓ Não achei na bancada do Podemos (confira a grafia do nome parlamentar): ${desconhecidos.map(d => d.nome).join(', ')}.`);
+  if (invalidas.length) L.push(`⚠️ Linhas que não entendi (nome ou número): ${invalidas.join(' | ')}.`);
+  L.push('Veja a lista com /celulares.');
+  return ctx.reply(L.join('\n\n'));
+});
+bot.command('celular', async ctx => {
+  const bloqueio = soAdminNoPrivado(ctx);
+  if (bloqueio) return ctx.reply(bloqueio);
+  const texto = String(ctx.match || '').trim();
+  const apagar = /^(.*?)\s+(apagar|remover)$/i.exec(texto);
+  if (apagar) {
+    return ctx.reply(CELULARES.removerCelular(apagar[1]) ? `Celular de ${apagar[1]} apagado.` : `Não havia celular cadastrado para ${apagar[1]}.`);
+  }
+  const { itens } = CELULARES.lerLista(texto);
+  if (itens.length !== 1) return ctx.reply('Uso: /celular Nome número — ex.: /celular Tiago Dimas 63 99876-5432 · para apagar: /celular Tiago Dimas apagar');
+  const { aceitos, desconhecidos } = CELULARES.conferirComBancada(itens, await CELULARES.bancadaPodemos());
+  if (desconhecidos.length) return ctx.reply(`Não achei "${desconhecidos[0].nome}" na bancada do Podemos. Use o nome parlamentar, como aparece no painel de votação.`);
+  CELULARES.salvarCelulares(aceitos, nomeDe(ctx));
+  return ctx.reply(`✅ ${aceitos[0].nome} – ${aceitos[0].numero}`);
+});
+
 // Resposta regimental: a NORMA (artigos do RICD). Até 30/11/2026 vinha seguida dos precedentes
 // (questões de ordem sobre o tema); as buscas de questões de ordem e de recursos (proposições REC)
 // foram retiradas do bot, por falta de uso.
@@ -2949,6 +3002,7 @@ const MENU_ADMIN = [...MENU_COMANDOS, MENU_REVISAR,
   { command: 'auto', description: 'Modo automático: pauta, notas e PDF na convocação (on|off)' },
   { command: 'chavesauto', description: 'Chaves de IA que se revezam nas notas do modo automático' },
   { command: 'mpdestinos', description: 'Quem recebe os avisos e as notas de Medida Provisória' },
+  { command: 'celulares', description: 'Celulares da bancada (saem na lista de quem falta votar)' },
   { command: 'update', description: 'Atualizar o bot pelo GitHub (main) e reiniciar' }];
 
 // Define o menu do "/" no privado de UM usuário conforme o papel dele. Escopo
