@@ -20,7 +20,8 @@ function gravar(nome, obj) {
   fs.writeFileSync(path.join(DADOS_DIR, nome), JSON.stringify(obj, null, 2));
 }
 
-// ---------- Perfis: { userId: { nome, provedor, modelo, apiKey, configuradoEm } } ----------
+// ---------- Perfis: { userId: { nome, provedor, modelo, modeloMP?, apiKey, configuradoEm } } ----------
+// modeloMP (11/12/2026): modelo só para as notas de Medida Provisória (/modelomp); sem ele, vale o `modelo`.
 
 function getPerfil(userId) {
   const todos = carregar('usuarios.json', {});
@@ -34,10 +35,16 @@ function setPerfil(userId, perfil) {
   return todos[String(userId)];
 }
 
+/** O perfil com que se redige a nota de MP: o do usuário, com o modelo das notas de MP no lugar do geral, se houver. */
+function perfilMP(userId) {
+  const p = getPerfil(userId);
+  return p && p.modeloMP ? { ...p, modelo: p.modeloMP } : p;
+}
+
 function removerChave(userId) {
   const todos = carregar('usuarios.json', {});
   const p = todos[String(userId)];
-  if (p) { delete p.apiKey; delete p.provedor; delete p.modelo; gravar('usuarios.json', todos); }
+  if (p) { delete p.apiKey; delete p.provedor; delete p.modelo; delete p.modeloMP; gravar('usuarios.json', todos); }
 }
 
 // ---------- Allowlist: semente do .env + aprovados dinamicamente ----------
@@ -70,4 +77,4 @@ function listarAutorizados() {
   return carregar('allowlist.json', {});
 }
 
-module.exports = { getPerfil, setPerfil, removerChave, isAutorizado, autorizar, revogar, listarAutorizados };
+module.exports = { getPerfil, setPerfil, perfilMP, removerChave, isAutorizado, autorizar, revogar, listarAutorizados };
