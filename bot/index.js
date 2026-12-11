@@ -2003,6 +2003,18 @@ bot.command('celular', async ctx => {
   CELULARES.salvarCelulares(aceitos, nomeDe(ctx));
   return ctx.reply(`✅ ${aceitos[0].nome} – ${aceitos[0].numero}`);
 });
+// Teste (temporário): o Telegram não tornou clicável o formato "+55 11 9XXXX-XXXX". Manda o mesmo
+// número em formatos diferentes para ver, no celular, qual deles vira link de ligação.
+bot.command('testecelular', async ctx => {
+  const bloqueio = soAdminNoPrivado(ctx);
+  if (bloqueio) return ctx.reply(bloqueio);
+  const n = '+55 11 98733-4807', d = n.replace(/[^\d+]/g, '');
+  await ctx.reply(`A) ${n}\nB) ${n.replace(/ /g, '-')}\nC) ${d}\nD) (11) 98733-4807\nE) 11987334807`);
+  const t = `F) ${n}`;
+  try { await ctx.reply(t, { entities: [{ type: 'phone_number', offset: 3, length: n.length }] }); }
+  catch (e) { await ctx.reply(`F) o Telegram recusou a marcação de telefone: ${e.description || e.message}`); }
+  return ctx.reply('Toque em cada número (A a F) e me diga quais abrem a ligação.');
+});
 
 // Resposta regimental: a NORMA (artigos do RICD). Até 30/11/2026 vinha seguida dos precedentes
 // (questões de ordem sobre o tema); as buscas de questões de ordem e de recursos (proposições REC)
