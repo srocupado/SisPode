@@ -1,0 +1,1265 @@
+{
+"fonte": "Destaques salvos no módulo (Firebase /sessoes), 10/11 a 11/12/2026 — só os campos públicos da Câmara",
+"destaques": [
+{
+"prop": {
+"chave": "PL 5086/2026",
+"sigla": "PL",
+"numero": 5086,
+"ano": 2026
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do art. 5º do PL 5086/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "REQ-4504-2026",
+"sigla": "REQ",
+"numero": 4504,
+"ano": 2026
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do §5°, do Art. 5° da Lei Complementar n° 200 de 2023, que consta do Art 1°, apresentado ao PLP 299/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "REQ-4504-2026",
+"sigla": "REQ",
+"numero": 4504,
+"ano": 2026
+},
+"numero": "DTQ 2",
+"descricao": "Destaque para Votação em Separado do(a) Art. 6º-F, apresentado ao PLP 299/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 10",
+"descricao": "Destaque para Votação em Separado do art. 6º do Projeto de Lei Complementar nº 299, de 2026, com vistas à sua supressão, apresentado ao PLP 299/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do §5° do Art. 5° da Lei Complementar n° 200 de 2023, que consta do Art 1°, apresentado ao PLP 299/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 9",
+"descricao": "Destaque de Emenda de Plenário n.  23, apresentada ao PLP 299/2026.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 7",
+"descricao": "Destaque de Emenda de Plenário n. 38, apresentada ao PLP 299/2026.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 4",
+"descricao": "Destaque para Votação em Separado do art. 6º-F, que consta no art. 1º do PLP 299/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 5",
+"descricao": "Destaque para Votação em Separado do art. 6º-F, que consta no art. 1º do PLP 299/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 8",
+"descricao": "Destaque para Votação em Separado do art. 2º do Projeto de Lei Complementar nº 299, de 2026, com vistas à sua supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 6",
+"descricao": "Destaque de Emenda de Plenário nº 14, apresentada ao PLP 299/2026.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 3",
+"descricao": "Destaque para Votação em Separado do(a) Art. 6-F, apresentado ao PLP 299/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-299-2026",
+"sigla": "PLP",
+"numero": 299,
+"ano": 2026
+},
+"numero": "DTQ 2",
+"descricao": "Destaque para Votação em Separado do(a) Art. 6º-F, apresentado ao PLP 299/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-3944-2023",
+"sigla": "PL",
+"numero": 3944,
+"ano": 2023
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do inciso VIII do art. 7º da Lei nº 12.288, de 20 de julho de 2010, acrescido pelo art. 3º do Projeto de Lei nº 3.944, de 2023, para sua supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-294-2015",
+"sigla": "PL",
+"numero": 294,
+"ano": 2015
+},
+"numero": "DTQ 1",
+"descricao": "Destaque da Emenda 1/2026, apresentada ao PL 294/2015",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-7687-2017",
+"sigla": "PL",
+"numero": 7687,
+"ano": 2017
+},
+"numero": "DTQ 3",
+"descricao": "Destaque para Votação em Separado do inciso II da alinea \"a\" do art. 3º do texto original para fins de substituição do dispositivo correspondente constante na EMC-A 3 CCJC.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-7687-2017",
+"sigla": "PL",
+"numero": 7687,
+"ano": 2017
+},
+"numero": "DTQ 4",
+"descricao": "Destaque para Votação em Separado do §1º do art. 3º, com redação dada pela EMC-A 3 CCJC, para fins de supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-7687-2017",
+"sigla": "PL",
+"numero": 7687,
+"ano": 2017
+},
+"numero": "DTQ 5",
+"descricao": "Destaque para Votação em Separado do §2º do art. 3º, com redação dada pela EMC-A 3 CCJC e, por decorrência, do §3º do mesmo artigo, para fins de supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-7687-2017",
+"sigla": "PL",
+"numero": 7687,
+"ano": 2017
+},
+"numero": "DTQ 1",
+"descricao": "Emenda de Plenário nº 1",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-7687-2017",
+"sigla": "PL",
+"numero": 7687,
+"ano": 2017
+},
+"numero": "DTQ 6",
+"descricao": "Emenda de Plenário nº 2",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-7687-2017",
+"sigla": "PL",
+"numero": 7687,
+"ano": 2017
+},
+"numero": "DTQ 2",
+"descricao": "Emenda de Plenário nº 3",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-2726-2022",
+"sigla": "PL",
+"numero": 2726,
+"ano": 2022
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do artigo 10 do substitutivo, para fins de sua supressão, apresentado ao PL 2726/2022.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PLP-150-2022",
+"sigla": "PLP",
+"numero": 150,
+"ano": 2022
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do art. 26 da Lei nº 14.133/2021, alterado pelo art. 16 do Substitutivo de Plenário, apresentado ao PLP 150/2022",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do Título V-A da Lei n. 12.529/2011, incluído pelo art. 1° do PL 4675/2025, com fins de supressão, apresentado ao PL 4675/2025",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-3716-2026",
+"sigla": "PL",
+"numero": 3716,
+"ano": 2026
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado da alínea “b” do inciso XVIII do art. 3º da Lei nº 9.427/1996, alterada pelo art. 2° do Substitutivo de Plenário.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 9",
+"descricao": "Emenda de Plenário n. 26.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 11",
+"descricao": "Emenda de Plenário n. 29.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 8",
+"descricao": "Emenda de Plenário n. 12.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 3",
+"descricao": "Emenda de Plenário n. 24",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 2",
+"descricao": "Destaque para Votação em Separado da expressão “ou onerosa”, constante da alínea “b” do inciso II do art. 47-E da Lei nº 12.529, de 30 de novembro de 2011, inserido pelo art. 1º do Substitutivo, apresentado ao PL 4675/2025",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 12",
+"descricao": "Emenda de Plenário n. 21.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 10",
+"descricao": "Emenda de Plenário n. 27",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 7",
+"descricao": "Emenda de Plenário n. 22.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 6",
+"descricao": "Emenda de plenário n. 2",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 4",
+"descricao": "Emenda de Plenário n. 5",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-4675-2025",
+"sigla": "PL",
+"numero": 4675,
+"ano": 2025
+},
+"numero": "DTQ 5",
+"descricao": "Emenda de Plenário n. 6",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-294-2015",
+"sigla": "PL",
+"numero": 294,
+"ano": 2015
+},
+"numero": "DTQ 1",
+"descricao": "Emenda de Plenário n. 1.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 12",
+"descricao": "Destaque da Emenda de Plenário nº 18, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 13",
+"descricao": "Destaque da Emenda de Plenário nº 18, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 5",
+"descricao": "Destaque para Votação em Separado Inciso IV, do Art 429-A que consta do Art 3º do substitutivo, apresentado ao PL 6461/2019",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 15",
+"descricao": "Destaque de Emenda de Plenário nº 26, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 14",
+"descricao": "Destaque para Votação em Separado do Art. 434 da Consolidação das Leis do Trabalho (CLT), Decreto-lei nº 5.452, de 1º de maio de 1943, alterado pelo art. 3º do Substitutivo apresentado ao PL 6461/2019.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 16",
+"descricao": "Destaque de Emenda de Plenário nº 25, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 10",
+"descricao": "Destaque da emenda de plenário nº 11, apresentado ao PL 6461/2019",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 17",
+"descricao": "Destaque de Emenda de Plenário nº 29, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 9",
+"descricao": "Destaque para Votação em Separado do Art. 429  da CLT, constante no artigo 3º do Substitutivo.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 11",
+"descricao": "Destaque da Emenda de Plenário nº 4, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 6",
+"descricao": "Destaque para Votação em Separado §4º, do art. 429, inserido pelo Art. 3º do substitutivo, apresentado ao PL 6461/2019.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 8",
+"descricao": "Destaque para Votação em Separado do Art. 430-A  da CLT, constante no artigo 3º do Substitutivo.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 4",
+"descricao": "Destaque da Emenda de Plenário nº6, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 7",
+"descricao": "Destaque da Emenda de Plenário nº 2, apresentada ao PL 6461/2019.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 1",
+"descricao": "Destaque de Emenda de Plenário nº 1, apresentada ao PL 6461/2019",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 2",
+"descricao": "Destaque de Preferência do art. 11 do PL 6461/2019, em seu texto original, para fins de substituição do artigo 2º do substitutivo, apresentado ao PL 6461/2019.",
+"tipo": "161, IV",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 3",
+"descricao": "Destaque para Votação em Separado do artigo 9º do Substitutivo, apresentado ao PL 6461/2019.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6461-2019",
+"sigla": "PL",
+"numero": 6461,
+"ano": 2019
+},
+"numero": "DTQ 18",
+"descricao": "Emenda de Plenário nº 30, apresentada ao PL 6461/19.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-1922-2022",
+"sigla": "PL",
+"numero": 1922,
+"ano": 2022
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado da expressão \"e vedada a discriminação\", constante no inciso XVII do art. 2º da Lei 11.445/07, inserido no artigo 2º do projeto.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PDL-863-2017",
+"sigla": "PDL",
+"numero": 863,
+"ano": 2017
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do §2° do art. 1° da subemenda substitutiva, apresentado ao PDC 863/2017.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-5478-2025",
+"sigla": "PL",
+"numero": 5478,
+"ano": 2025
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do art. 13 do substitutivo, apresentado ao PL 5478/2025.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 9",
+"descricao": "Destaque para Votação em Separado do art. 40 do substitutivo, apresentado ao PL 6155/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 11",
+"descricao": "Destaque para Votação em Separado do art. 40 do Substitutivo do Relator, apresentado ao PL 6155/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 3",
+"descricao": "Destaque de Emenda n. 11",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 5",
+"descricao": "Destaque de Emenda n. 31",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 7",
+"descricao": "Destaque para Votação em Separado do Capítulo II do Substitutivo, apresentado ao PL 6155/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 4",
+"descricao": "Destaque para Votação em Separado do artigo 35 do substitutivo, apresentado ao PL 6155/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 12",
+"descricao": "Destaque para Votação em Separado da Seção II, Da tributação de títulos isentos, do Capítulo V, DAS DEMAIS ALTERAÇÕES NA LEGISLAÇÃO, do Substitutivo apresentado ao PL 6155/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 8",
+"descricao": "Destaque para Votação em Separado do art. 15 e, por consequência, do art. 14 do Substitutivo, apresentado ao PL 6155/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 10",
+"descricao": "Destaque para Votação em Separado do inciso II, do § 1°, do Art. 19 do Substitutivo, apresentado ao PL 6155/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 6",
+"descricao": "Destaque de Emenda n. 32",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 2",
+"descricao": "Destaque para Votação em Separado do CAPÍTULO I DA CIDE-DIGITAL, apresentado ao PL 6155/2026",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-6155-2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do artigo 17, do PL 6155/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-1922-2022",
+"sigla": "PL",
+"numero": 1922,
+"ano": 2022
+},
+"numero": "DTQ 2",
+"descricao": "Destaque para Votação em Separado do inciso XV, art. 2°, da Lei 11.445, de 5 de janeiro de 2007, constante do art. 2° do Substitutivo de Plenário, apresentado ao PL 1922/2022.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-896-2023",
+"sigla": "PL",
+"numero": 896,
+"ano": 2023
+},
+"numero": "DTQ 4",
+"descricao": "Destaque de Emenda  de Plenário n. 8",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-896-2023",
+"sigla": "PL",
+"numero": 896,
+"ano": 2023
+},
+"numero": "DTQ 3",
+"descricao": "Destaque de Emenda  de Plenário n. 7",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-896-2023",
+"sigla": "PL",
+"numero": 896,
+"ano": 2023
+},
+"numero": "DTQ 5",
+"descricao": "Destaque para Votação em Separado do parágrafo único do art. 4 do PL 896/2023",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-896-2023",
+"sigla": "PL",
+"numero": 896,
+"ano": 2023
+},
+"numero": "DTQ 1",
+"descricao": "Destaque de Emenda da EMP 9/2026.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL-896-2023",
+"sigla": "PL",
+"numero": 896,
+"ano": 2023
+},
+"numero": "DTQ 2",
+"descricao": "Destaque da Emenda de Plenário n. 4.",
+"tipo": "161, II",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 21",
+"descricao": "Destaque para Votação em Separado do parágrafo 10 do art. 17 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão, apresentado a PEC 287/2016",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 1",
+"descricao": "Destaque para Votação em Separado do §10, do Art. 17 da Constituição Federal, com redação dada pelo Art. 1° (para rejeição) da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 8",
+"descricao": "Destaque para Votação em Separado do § 10 do art. 17 da Constituição Federal, constante do art. 1º da PEC nº 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 19",
+"descricao": "Destaque para Votação em Separado   Turno 2 do(a) inciso VI do § 21 do art. 166 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão, apresentado a PEC 287/2016",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 14",
+"descricao": "Destaque para Votação em Separado  da expressão \"observado, quanto às doações de pessoas jurídicas, o limite global correspondente a 30% (trinta por cento) do valor total da dotação do exercício de 2026, corrigida pelo IPCA, do Fundo Especial de Financiamento de Campanha, admitidas essas doações exclusivamente na hipótese de aplicação do disposto no § 21 do art. 166 desta Constituição\", constante do § 10 do Art. 17 da Constituição Federal, alterado pelo Art. 1º da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 22",
+"descricao": "Destaque para Votação em Separado do § 5º do art. 149 da Constituição Federal, incluído pelo art. 1º da Proposta de Emenda à Constituição nº 26.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 5",
+"descricao": "Destaque para Votação em Separado do art. 165-A da Constituição Federal, com redação dada pelo art. 1º da PEC nº 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 17",
+"descricao": "Destaque para Votação em Separado do § 2º, do art. 2º da PEC 26/20226, apensada, com vista a sua supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 10",
+"descricao": "Destaque para Votação em Separado do art. 5º da Proposta de Emenda à Constituição nº 26, de 2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 15",
+"descricao": "Destaque para Votação em Separado do Art. 5º da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 16",
+"descricao": "Destaque para Votação em Separado  do Art. 5º da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 3",
+"descricao": "Destaque de Preferência da PEC 26/2026 apensada.",
+"tipo": "161, IV",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 20",
+"descricao": "Destaque para Votação em Separado   Turno 2 do(a) do § 5º do art. 149 da Constituição Federal, incluído pelo art. 1º da Proposta de Emenda à Constituição nº 26, de 2026, apensada e, apresentado a PEC 287/2016",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 18",
+"descricao": "Destaque para Votação em Separado do § 5º-A do art. 100 da Constituição Federal, constante do art. 1º da Proposta de Emenda à Constituição nº 26, de 2026, apensada à Proposta de Emenda à Constituição nº 287, de 2016, e, por arrastamento, dos §§ 5º-B e 5º-C do mesmo art. 100 e do art. 3º da Proposta de Emenda à Constituição nº 26, de 2026, com vistas à sua supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 13",
+"descricao": "Destaque para Votação em Separado do §2º, do art. 109 constante do art. 1º da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 11",
+"descricao": "Destaque para Votação em Separado do § 5º, do art. 149, constante no artigo 1º do texto da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 12",
+"descricao": "Destaque para Votação em Separado do inciso V, do § 21, do art. 166, constante no artigo 1º do texto da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 9",
+"descricao": "Destaque para Votação em Separado do inciso VI do § 21 do art. 166 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 4",
+"descricao": "Destaque para Votação em Separado do Art. 5º da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 6",
+"descricao": "Destaque para votação em separado do § 10 do art. 17 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 7",
+"descricao": "Destaque para votação em separado do inciso VI do § 21 do art. 166 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão",
+"tipo": "----",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 2",
+"descricao": "Destaque para Votação em Separado - Turno 1 - do art. 165A da PEC 26/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PL 6155/2026",
+"sigla": "PL",
+"numero": 6155,
+"ano": 2026
+},
+"numero": "DTQ 13",
+"descricao": "Destaque para Votação em Separado da Emenda do Senado nº 6, apresentada ao PL 6155/2026.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 23",
+"descricao": "Destaque para Votação em Separado do inciso VIII, do § 5º-E, do art. 100, alterado pelo art. 1º da PEC 26/2026 - 2º Turno.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 22",
+"descricao": "Destaque para Votação em Separado do § 5º do art. 149 da Constituição Federal, incluído pelo art. 1º da Proposta de Emenda à Constituição nº 26 - 2º Turno.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 19",
+"descricao": "Destaque para Votação em Separado do inciso VI do § 21 do art. 166 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão - 2º Turno.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 25",
+"descricao": "Destaque para Votação em Separado do(a) parágrafo 10 do art. 17 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 24",
+"descricao": "Destaque para Votação em Separado do inciso II, do § 21, do Art. 166 da CF, constante do Art. 1° da PEC 26/2026 - 2º Turno.",
+"tipo": "161, I",
+"tituloLink": ""
+},
+{
+"prop": {
+"chave": "PEC-287-2016",
+"sigla": "PEC",
+"numero": 287,
+"ano": 2016
+},
+"numero": "DTQ 21",
+"descricao": "Destaque para Votação em Separado do parágrafo 10 do art. 17 da Constituição Federal, constante do art. 1º da PEC nº 26/2026, com vistas à sua supressão, apresentado a PEC 287/2016 - 2º Turno.",
+"tipo": "161, I",
+"tituloLink": ""
+}
+]
+}

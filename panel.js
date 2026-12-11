@@ -2559,6 +2559,7 @@ async function gerarExplicacaoIA() {
     // 1. Entrada manual tem prioridade absoluta
     const entradaManual = await lerEntradaManual();
     let infoEmenda;
+    let propAnalise = prop;   // a proposição que a análise descreve (outra só no destaque cruzado)
 
     if (entradaManual) {
       infoEmenda = entradaManual;
@@ -2574,8 +2575,13 @@ async function gerarExplicacaoIA() {
       }
       console.log('[IA] usando entrada manual, tipo:', infoEmenda.tipo);
     } else {
-      // 2. Busca automática
-      infoEmenda = await buscarTextoEmenda(d, prop);
+      // 2. Busca automática. Antes, a rotina SEPARADA do destaque que cita outra proposição (destaques-cruzados.js,
+      // 11/12/2026): devolve null para todo destaque comum, e aí a busca é a de sempre, sem nenhuma mudança.
+      const cruzado = typeof destaqueCruzadoBuscar === 'function'
+        ? await destaqueCruzadoBuscar(d, prop).catch(e => { console.warn('[cruzado] falhou:', e); return null; })
+        : null;
+      if (cruzado) { infoEmenda = cruzado.infoEmenda; propAnalise = cruzado.prop; }
+      else infoEmenda = await buscarTextoEmenda(d, prop);
       if (infoEmenda?.textoCompleto) {
         mostrarToast(`✓ Texto extraído (${infoEmenda.textoCompleto.length} chars, tipo: ${infoEmenda.tipo})`, 'sucesso');
         console.log('[IA] TEXTO ENVIADO À IA (primeiros 600):\n', infoEmenda.textoCompleto.slice(0, 600));
@@ -2596,7 +2602,7 @@ async function gerarExplicacaoIA() {
 
     if (btn) btn.innerHTML = `<span class="loading-spinner"></span> Gerando análise...`;
 
-    const prompt    = montarPrompt(d, prop, infoEmenda);
+    const prompt    = montarPrompt(d, propAnalise, infoEmenda);
     const resultado = await gerarAnalise({
       prompt,
       infoEmenda,

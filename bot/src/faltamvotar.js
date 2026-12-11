@@ -14,6 +14,12 @@
 // votacaoAtual do cosev.
 
 const { leituraDaSessao } = require('./plenariocosev');
+const CELULARES = require('./celulares');
+
+// Celular ao lado do nome (11/12/2026, /celulares): o número vai como texto, no formato internacional, e o WhatsApp
+// e o Telegram o tornam tocável no celular. Sem cadastro, o nome sai sozinho. Trocável nos testes.
+let _celularDe = nome => { try { return CELULARES.celularDe(nome); } catch (_) { return ''; } };
+const linhaDeputado = n => { const c = _celularDe(n); return `• ${n}${c ? ` – ${c}` : ''}`; };
 
 const VOT_URL = id => `https://infoleg.camara.leg.br/ws-plenario/votacao/${id}`;
 const REGEX_PODE = /^PODE(MOS)?$/i;
@@ -103,7 +109,7 @@ function formatarFaltantes(r, { sigla = 'PODE' } = {}) {
   if (!r.aberta) return `Sem lista de faltantes agora — ${r.motivo}.`;
   const linhas = [`🗳 *${r.prop}* — bancada ${sigla} (${r.votaram}/${r.total} já votaram)`];
   linhas.push(r.naoVotaram.length
-    ? `🔴 Não votaram (${r.naoVotaram.length}):\n${r.naoVotaram.map(n => `• ${n}`).join('\n')}`
+    ? `🔴 Não votaram (${r.naoVotaram.length}):\n${r.naoVotaram.map(linhaDeputado).join('\n')}`
     : '✅ Toda a bancada já votou.');
   return linhas.join('\n\n');
 }
@@ -118,7 +124,7 @@ function formatarFaltantesTexto(r) {
   const onde = prop ? ` ${art} ${prop}` : ' na votação em curso';
   const cab = `Até o momento, ${r.votaram} de ${r.total} deputados do Podemos votaram${onde}.`;
   if (!r.naoVotaram.length) return `${cab} Toda a bancada já votou.`;
-  return `${cab} Segue a relação dos parlamentares da bancada que ainda não registraram voto:\n\n${r.naoVotaram.map(n => `• ${n}`).join('\n')}`;
+  return `${cab} Segue a relação dos parlamentares da bancada que ainda não registraram voto:\n\n${r.naoVotaram.map(linhaDeputado).join('\n')}`;
 }
 
 // ============================================================
@@ -150,7 +156,7 @@ const horaBrasilia = d => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/
 function formatarAcompanhamento(r, { estado = 'aberta', titulo = '', hora = '', leituraDe = '', semLeitura = false, desligado = false } = {}) {
   const nome = String(titulo || r.prop || 'votação em curso').replace(/\s+/g, ' ').trim();
   const casa = r.casaTotal ? `Na Casa, ${r.casaRegistrou} de ${r.casaTotal} deputados ${estado === 'aberta' ? 'já votaram' : 'votaram'}.` : '';
-  const faltam = r.naoVotaram || [], lista = faltam.map(n => `• ${n}`).join('\n');
+  const faltam = r.naoVotaram || [], lista = faltam.map(linhaDeputado).join('\n');
   const L = [];
   if (!faltam.length) {
     L.push(`✅ Votação nominal${estado === 'encerrada' ? ' encerrada' : ''} — ${nome}`, `Toda a bancada do Podemos votou (${r.votaram} de ${r.total}).`);
@@ -290,4 +296,4 @@ function criarAcompanhamentoFaltantes(cfg) {
   return { acompanhar, parar, desligar, passo, emCurso: () => (atual ? { id: atual.id, titulo: atual.titulo, comMensagem: !!atual.msg } : null) };
 }
 
-module.exports = { faltamVotar, retratoDaVotacao, formatarFaltantes, formatarFaltantesTexto, formatarAcompanhamento, criarAcompanhamentoFaltantes, horaBrasilia, ACOMP_INTERVALO_MS, ACOMP_MAX_FALHAS, ACOMP_MAX_ERROS };
+module.exports = { _definirCelulares: fn => { _celularDe = fn; }, faltamVotar, retratoDaVotacao, formatarFaltantes, formatarFaltantesTexto, formatarAcompanhamento, criarAcompanhamentoFaltantes, horaBrasilia, ACOMP_INTERVALO_MS, ACOMP_MAX_FALHAS, ACOMP_MAX_ERROS };
