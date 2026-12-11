@@ -42,6 +42,8 @@ O usuário escolhe um dos três provedores (Google Gemini, OpenAI ChatGPT ou Ant
 | **DVS de Subemenda Substitutiva (CASO 5)** | **PRLE (Parecer Preliminar às Emendas) mais recente, via histórico de pareceres** |
 | DVS de substitutivo em **Medida Provisória** (CASO 1-MPV) | **Projeto de Lei de Conversão (PLV)** adotado pela Comissão Mista, localizado na Câmara ou no Senado |
 
+**Destaque cruzado** (`destaques-cruzados.js`, 11/12/2026): destaque cadastrado numa proposição cujo texto cita **outra** — o caso da PEC 26/2026, apensada à PEC 287/2016 e votada com preferência, em que a Câmara cadastrou os destaques na PEC 287 e o texto deles cita a PEC 26. A rotina é **separada** do fluxo acima: o `panel.js` só a chama antes da busca normal, e ela devolve `null` (fluxo normal, sem mudança) para todo destaque comum. Detectado o caso, uma janela pergunta, uma vez por proposição da sessão, se a análise deve ser feita sobre a proposição citada; a escolha fica gravada na sessão (`prop.cruzamentos`). Aceita, o documento é o último substitutivo da proposição citada ou, sem ele, o inteiro teor (texto do Senado, quando é o caso), e a análise sai pelo mesmo prompt, cartão e gravação de sempre. Citação de lei não conta, "apresentado a…" é só onde o destaque foi protocolado, MPV × PLV segue o fluxo da Medida Provisória, e citação sem ano (ou com ano digitado errado) é resolvida entre as proposições relacionadas. Desliga e religa pela caixa "Detectar destaque que cita outra proposição" nas Configurações (ou pela própria janela). Validação: em 105 destaques salvos de 10/11 a 11/12/2026, a detecção disparou só nos 28 da PEC 287, todos apontando para a PEC 26.
+
 - Todos os documentos são enviados ao modelo como **PDF nativo** (no formato específico de cada provedor: `inline_data` no Gemini, `input_file` na Responses API da OpenAI, `document` block no Anthropic), preservando a formatação e evitando truncamento de texto
 - O prompt instrui a IA a localizar o dispositivo exato (artigo, inciso, parágrafo) e descrever seu conteúdo com verbos normativos — sem inventar, sem usar conhecimento externo
 - **Destaque de Preferência**: o modal exibe automaticamente 2 inputs rotulados ("PDF que recebe preferência" / "PDF a ser comparado"); a IA compara as duas redações e aponta as diferenças
@@ -857,6 +859,7 @@ A sincronização usa o Firebase Realtime Database já configurado no projeto. N
 sispode/
 ├── manifest.json               # Manifesto da extensão (MV3)
 ├── panel.html / panel.js       # Painel inicial + módulo: Destaques Legislativos
+├── destaques-cruzados.js      # Destaques: rotina separada para destaque que cita outra proposição (PEC 26 × PEC 287)
 ├── panel.css                   # Estilos do painel principal
 ├── votacao.html / votacao.js      # Módulo: Painel de Votação
 ├── votacao-prints.js              # Painel de Votação: aba "Prints da sessão" (desenho em bot/src/imagem-svg.js)
