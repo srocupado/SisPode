@@ -6,7 +6,7 @@ const { Bot, InlineKeyboard, InputFile } = require('grammy');
 
 const { BOT_TOKEN, GRUPO_CHAT_ID, ADMIN_USER_ID, CRON_MINUTOS, TRANSCRIBE_GEMINI_KEY, SENHA_ACESSO, MONITOR_ATIVO, MONITOR_ENSAIO, ALLOWED_USER_IDS, MP_MONITOR, DADOS_DIR } = require('./src/config');
 const { recuperarLacunasBot, textoLacunas, verificarPautaNova, resumoPauta, baixarPautaAtual, montarPautaFirebase, pautaJaExiste, gravarPauta, rotuloSituacao, rotuloPauta, ultimasPautas, pautaPorId, chavesComAnalise, contarAnalisesDaPauta, verificarJaImportada } = require('./src/pauta');
-const { getPerfil, setPerfil, removerChave, isAutorizado, autorizar, revogar, listarAutorizados } = require('./src/store');
+const { getPerfil, setPerfil, perfilMP, removerChave, isAutorizado, autorizar, revogar, listarAutorizados } = require('./src/store');
 const { PROVEDORES, testarChave, transcreverAudio, listarModelos } = require('./src/ia');
 const { perguntar, limparConversa, conversaDe, extrairRefProposicao, listarDocumentos, agregarDocumentos, carregarAnaliseMaisRecente, mostrarNota, documentosParaBaixar, baixarDocumento } = require('./src/perguntar');
 const { gerarDigest, elaborarMinuta, pdfMinuta, listarAssinantes, assinar, desassinar, ehAssinante, jaEnviadoNaSemana, marcarEnvioDaSemana, ehHoraDoEnvio } = require('./src/digest');
@@ -114,6 +114,7 @@ const TEXTO_AJUDA =
   '/minhachave — mostra qual chave está configurada (mascarada)\n' +
   '/removerchave — apaga sua chave\n' +
   '/modelo <id> — troca o modelo do seu provedor (opcional); /modelo listar mostra os disponíveis\n' +
+  '/modelomp <id> — modelo só para as notas de MP (o resto segue no /modelo); /modelomp listar · /modelomp padrao volta ao do /modelo\n' +
   '/ajuda — esta mensagem\n\n' +
   'Também converso em linguagem natural e por mensagens de voz (no privado; no grupo, me mencione ou responda a uma mensagem minha) — posso consultar a pauta, notas técnicas, comissões, o plenário ao vivo e os sites oficiais (Câmara/Senado/Planalto/DOU) para responder. Preciso da sua chave configurada em /config.';
 
@@ -470,7 +471,7 @@ const rotinaMP = criarRotinaMP({
   dir: DADOS_DIR, api: bot.api, adminId: ADMIN_USER_ID, grupoId: GRUPO_CHAT_ID,
   idsAutorizados: () => idsAutorizados(),
   nomeDe: id => getPerfil(id)?.nome || listarAutorizados()[String(id)]?.nome || '',
-  perfilDe: getPerfil,
+  perfilDe: perfilMP,   // a nota de MP sai no modelo do /modelomp, se o administrador escolheu um
   arquivo: (buf, nome) => new InputFile(buf, nome),
   log: m => console.log(m),
 });
@@ -499,7 +500,7 @@ async function notaDeMPsobDemanda(ctx, pedido, perfil) {
       'Confira o número; se for de outro ano, diga qual: /mp 1234/2024.');
   }
   await ctx.reply(mpLib.cardMP(mp), { parse_mode: 'HTML', link_preview_options: { is_disabled: true } });
-  const aviso = await ctx.reply('✍️ Vou redigir a nota técnica na sua chave de IA. Leva alguns minutos; mando o Word aqui quando terminar.');
+  const aviso = await ctx.reply(`✍️ Vou redigir a nota técnica na sua chave de IA (modelo ${perfil.modelo || 'padrão'}). Leva alguns minutos; mando o Word aqui quando terminar.`);
   const prod = await rotinaMP.produzir(mp, perfil, { onFase: andamentoMP(chat, aviso.message_id) });
   const r = await rotinaMP.entregar(mp, prod, [chat]);
   await bot.api.deleteMessage(chat, aviso.message_id).catch(() => {});
@@ -518,7 +519,7 @@ bot.command('mp', async ctx => {
       'Busco o texto no Planalto, calculo os prazos e redijo a nota técnica em Word, na sua chave de IA.' +
       (ult.length ? `\n\nÚltimas MPs que conheço:\n${ult.join('\n')}` : ''));
   }
-  const perfil = getPerfil(ctx.from.id);
+  const perfil = perfilMP(ctx.from.id);
   if (!perfil?.apiKey) return ctx.reply('A nota de MP sai na sua chave de IA — configure com /config (aqui no privado).');
   const uid = String(ctx.from.id);
   if (mpEmCurso.has(uid)) return ctx.reply('Já estou redigindo uma nota de MP para você. Aguarde ela chegar para pedir outra.');
@@ -876,6 +877,7 @@ async function tratarChaveColada(ctx) {
   }
   setPerfil(userId, {
     nome: nomeDe(ctx), provedor: pend.provedor, modelo: meta.modeloPadrao,
+    modeloMP: '',   // o modelo das notas de MP era do provedor anterior: volta ao geral
     apiKey: chave, configuradoEm: new Date().toISOString(),
   });
   configPendente.delete(userId);
@@ -890,7 +892,8 @@ async function tratarChaveColada(ctx) {
 bot.command('minhachave', ctx => {
   const p = getPerfil(ctx.from.id);
   if (!p?.apiKey) return ctx.reply('Nenhuma chave configurada. Use /config no privado.');
-  return ctx.reply(`Provedor: ${PROVEDORES[p.provedor]?.label || p.provedor}\nModelo: ${p.modelo}\nChave: ${p.apiKey.slice(0, 6)}…`);
+  return ctx.reply(`Provedor: ${PROVEDORES[p.provedor]?.label || p.provedor}\nModelo: ${p.modelo}\n` +
+    `Modelo das notas de MP: ${p.modeloMP || `o mesmo (${p.modelo})`}\nChave: ${p.apiKey.slice(0, 6)}…`);
 });
 
 bot.command('removerchave', ctx => {
@@ -920,6 +923,40 @@ bot.command('modelo', async ctx => {
 
   setPerfil(ctx.from.id, { modelo: arg });
   return ctx.reply(`Modelo alterado para: ${arg}`);
+});
+
+// Modelo só para as notas de MP (11/12/2026). A nota de MP é longa e pede o modelo mais forte; o resto do bot
+// (perguntas, notas da pauta, apelidos) pode seguir num modelo mais barato. Mesmo provedor e mesma chave do /config.
+bot.command('modelomp', async ctx => {
+  const p = getPerfil(ctx.from.id);
+  if (!p?.apiKey) return ctx.reply('Configure a chave primeiro com /config.');
+  const arg = (ctx.match || '').trim();
+  const prov = PROVEDORES[p.provedor]?.label || p.provedor;
+  if (!arg) {
+    return ctx.reply(`Modelo das notas de MP: ${p.modeloMP ? p.modeloMP : `o mesmo do /modelo (${p.modelo})`}.\n` +
+      'Para trocar: /modelomp <id do modelo>\nPara ver os disponíveis: /modelomp listar\nPara voltar ao do /modelo: /modelomp padrao');
+  }
+  if (/^(padr[aã]o|geral|limpar)$/i.test(arg)) {
+    setPerfil(ctx.from.id, { modeloMP: '' });
+    return ctx.reply(`As notas de MP voltam a sair no modelo do /modelo (${p.modelo}).`);
+  }
+  await ctx.replyWithChatAction('typing');
+  let modelos = null;
+  try { modelos = await listarModelos(p.provedor, p.apiKey); } catch (e) {
+    if (arg.toLowerCase() === 'listar') return ctx.reply(`Não consegui listar os modelos: ${e.message}`);
+  }
+  if (arg.toLowerCase() === 'listar') {
+    if (!modelos || !modelos.length) return ctx.reply('A API não devolveu nenhum modelo de texto para essa chave.');
+    const atual = p.modeloMP || p.modelo;
+    return responderLongo(ctx, `Modelos disponíveis em ${prov} (${modelos.length}):\n\n` +
+      modelos.map(m => `${m.id === atual ? '➡️ ' : '• '}${m.id}${m.nome ? ` (${m.nome})` : ''}`).join('\n') + '\n\nPara as notas de MP: /modelomp <id>');
+  }
+  // Só aceita o que a chave enxerga (com a lista em mãos): modelo errado só apareceria minutos depois, no meio da nota.
+  if (modelos && modelos.length && !modelos.some(m => m.id === arg)) {
+    return ctx.reply(`"${arg}" não está entre os modelos de ${prov} disponíveis para a sua chave. Veja a lista com /modelomp listar.`);
+  }
+  setPerfil(ctx.from.id, { modeloMP: arg });
+  return ctx.reply(`Notas de MP passam a sair no modelo ${arg}. O resto do bot segue no ${p.modelo} (/modelo).`);
 });
 
 // ---------- FASE 3a: /perguntar e /limpar ----------
@@ -2898,6 +2935,7 @@ const MENU_COMANDOS = [
   { command: 'limpar',         description: 'Zerar a conversa com a IA' },
   { command: 'config',         description: 'Configurar sua chave de IA (privado)' },
   { command: 'mp',             description: 'Nota técnica de Medida Provisória em Word (ex.: /mp 1404)' },
+  { command: 'modelomp',       description: 'Modelo de IA só para as notas de MP (listar | padrao)' },
   { command: 'ajuda',          description: 'Todos os comandos, com detalhes' },
 ];
 
