@@ -2047,9 +2047,11 @@ bot.command('update', async ctx => {
       return ctx.reply(`📦 Versão local: ${loc}\n📥 main: ${s.main.sha.slice(0, 7)} — ${(s.main.msg || '').slice(0, 50)}\n${s.atualizado ? '✅ já está na última.' : '⬆️ há atualização disponível — mande /update.'}`);
     } catch (e) { return ctx.reply(`Não consegui checar: ${e.message}`); }
   }
-  await ctx.reply('📥 Baixando o main e validando (node --check)…');
+  // "/update forcar": baixa e grava de novo mesmo que esta sha já conste como aplicada.
+  const forcar = /^for[cç]ar$/.test(arg);
+  await ctx.reply(forcar ? '📥 Baixando o main de novo (forçado) e validando (node --check)…' : '📥 Baixando o main e validando (node --check)…');
   let r;
-  try { r = await aplicarUpdate(); }
+  try { r = await aplicarUpdate({ forcar }); }
   catch (e) { return ctx.reply(`❌ Update falhou: ${e.message}. Continuo na versão atual (nada foi trocado).`); }
   if (!r.ok) return ctx.reply(`⚠️ Update abortado: ${r.erro}.\nNada foi trocado — o bot segue na versão atual.`);
   // Já está nessa sha — não reinicia de novo. Isto é o que quebra o loop se

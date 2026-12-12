@@ -75,8 +75,8 @@ async function commitMain() {
 // que fica na RAIZ do repositório (bot/src/parser.js o lê de ../../pauta-parser.js:
 // a correção de um formato novo da pauta da Câmara chega ao bot pelo mesmo /update).
 // Antes de 03/11/2026 o parser ficava de fora e o bot seguia com o antigo.
-async function listarArquivos() {
-  const src = await gh(`/repos/${REPO}/contents/bot/src?ref=${BRANCH}`);
+async function listarArquivos(ref = BRANCH) {
+  const src = await gh(`/repos/${REPO}/contents/bot/src?ref=${ref}`);
   if (!Array.isArray(src)) throw new Error('não consegui listar bot/src');
   return [
     { repo: 'bot/index.js', local: 'index.js' },
@@ -142,9 +142,12 @@ function nodeCheck(arquivo) {
  * `jaAtualizado: true` direto.
  * @returns {Promise<{ok:boolean, erro?, sha?, msg?, arquivos?, pkgMudou?, jaAtualizado?}>}
  */
-async function aplicarUpdate() {
+async function aplicarUpdate({ forcar = false } = {}) {
   if (!TOKEN) return { ok: false, erro: 'GH_TOKEN não configurado no .env' };
   const { sha, msg, tree } = await commitMain();
+  // Tudo é baixado pela SHA do commit, não pelo nome do branch (12/12/2026): logo depois de um merge, o
+  // conteúdo pedido por "?ref=main" pode vir de cópia em cache, ainda o do commit anterior — o bot gravava
+  // os arquivos velhos, marcava a sha nova como aplicada e o /update seguinte dizia "já está na última".
 
   // Idempotência: já está nessa sha? Não baixa nem reinicia de novo.
   // Sem isso, um /update REENTREGUE pelo Telegram (o long-polling reenvia a
@@ -155,15 +158,23 @@ async function aplicarUpdate() {
   // primeira é bot.stop() no lugar de process.exit() cru, em index.js).
   let local = null;
   try { local = JSON.parse(await fsp.readFile(VERSAO_JSON, 'utf8')); } catch (_) {}
-  const lista = await listarArquivos();
-  if (jaAplicado(local, sha, lista)) return { ok: true, jaAtualizado: true, sha, msg };
+  const lista = await listarArquivos(sha);
+  if (!forcar && jaAplicado(local, sha, lista)) return { ok: true, jaAtualizado: true, sha, msg };
 
   // 1) baixa TUDO para memória (falha aqui = nada foi escrito)
   const baixados = [];
-  for (const a of lista) baixados.push({ ...a, conteudo: await gh(`/repos/${REPO}/contents/${a.repo}?ref=${BRANCH}`, { raw: true }) });
+  for (const a of lista) baixados.push({ ...a, conteudo: await gh(`/repos/${REPO}/contents/${a.repo}?ref=${sha}`, { raw: true }) });
   // a extensão: só o que mudou, pelo blob (base64 — ícones e PNGs não podem passar por texto)
   const arv = await gh(`/repos/${REPO}/git/trees/${tree}?recursive=1`);
   if (arv.truncated) return { ok: false, erro: 'a árvore do repositório veio truncada pelo GitHub' };
+  // Cada arquivo do bot tem de ser exatamente o do commit (o blob da árvore): se não for, nada é gravado.
+  const blobDe = new Map((arv.tree || []).filter(e => e.type === 'blob').map(e => [e.path, e.sha]));
+  for (const a of baixados) {
+    const esperado = blobDe.get(a.repo);
+    if (esperado && blobSha(Buffer.from(a.conteudo, 'utf8')) !== esperado) {
+      return { ok: false, erro: `${a.repo} veio diferente do commit ${sha.slice(0, 7)} (cópia antiga do GitHub?) — tente de novo em alguns minutos` };
+    }
+  }
   const ext = await planoExtensao(arv.tree || [], new Set(lista.map(a => path.resolve(BOT_DIR, a.local))));
   for (const a of ext.mudados) {
     const b = await gh(`/repos/${REPO}/git/blobs/${a.blob}`);

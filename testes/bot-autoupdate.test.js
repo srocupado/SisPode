@@ -21,5 +21,29 @@ ok(A.jaAplicado({ sha: 'abc', arquivos: ['index.js', 'package.json', 'src/pauta.
 ok(!A.jaAplicado({ sha: 'abc', arquivos: ['index.js', 'package.json', 'src/pauta.js', '../pauta-parser.js'] }, 'abc', lista), 'mesmo commit sem a extensão aplicada (versão de antes) → baixa de novo e traz a extensão');
 ok(!A.jaAplicado({ sha: 'velho', arquivos: ['index.js', 'package.json', 'src/pauta.js', '../pauta-parser.js'] }, 'abc', lista), 'commit novo → baixa');
 ok(!A.jaAplicado(null, 'abc', lista), 'sem versão gravada → baixa');
-console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo passou.');
-process.exit(falhas ? 1 : 0);
+
+// 12/12/2026: logo depois do merge, "?ref=main" devolveu o conteúdo do commit anterior; o bot gravou os
+// arquivos velhos como se fossem da sha nova. Agora baixa pela sha e confere cada arquivo com o blob da árvore.
+(async () => {
+  const crypto = require('crypto');
+  const blob = t => crypto.createHash('sha1').update(`blob ${Buffer.byteLength(t)}\0`).update(t).digest('hex');
+  const SHA = 'a'.repeat(40), urls = [];
+  const atual = { 'bot/index.js': 'novo index', 'bot/package.json': '{}', 'bot/src/x.js': 'novo x', 'pauta-parser.js': 'p', 'zap-comum.js': 'z' };
+  global.fetch = async u => {
+    urls.push(u);
+    const r = b => ({ ok: true, status: 200, json: async () => b, text: async () => b });
+    if (/\/commits\/main$/.test(u)) return r({ sha: SHA, commit: { message: 'm', tree: { sha: 'T' } } });
+    if (/\/contents\/bot\/src\?/.test(u)) return r([{ type: 'file', name: 'x.js' }]);
+    if (/\/git\/trees\//.test(u)) return r({ tree: Object.entries(atual).map(([p, t]) => ({ path: p, type: 'blob', sha: blob(t) })) });
+    const m = /\/contents\/(.+)\?ref=/.exec(u);
+    return r(m[1] === 'bot/src/x.js' ? 'x VELHO (cache)' : atual[m[1]]);
+  };
+  process.env.GH_TOKEN = 't';
+  delete require.cache[require.resolve(path.join(RAIZ, 'bot', 'src', 'autoupdate.js'))];
+  const A2 = require(path.join(RAIZ, 'bot', 'src', 'autoupdate.js'));
+  const r = await A2.aplicarUpdate({ forcar: true });
+  ok(r.ok === false && /bot\/src\/x\.js veio diferente do commit/.test(r.erro), 'arquivo que não bate com o blob do commit → aborta sem gravar nada');
+  ok(urls.filter(u => /\/contents\//.test(u)).every(u => u.includes(`ref=${SHA}`)), 'os arquivos são pedidos pela sha do commit, não por "?ref=main"');
+  console.log(falhas ? `\n${falhas} FALHA(S)` : '\nTudo passou.');
+  process.exit(falhas ? 1 : 0);
+})();
