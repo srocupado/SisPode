@@ -1970,7 +1970,7 @@ bot.command('celulares', async ctx => {
     const sem = bancada ? bancada.filter(d => !CELULARES.celularDe(d.nome)).map(d => `${d.nome} (${d.uf})`) : [];
     return responderLongo(ctx,
       `📇 Celulares da bancada: ${todos.length} cadastrado(s).\n\n` +
-      (todos.length ? todos.map(c => `• ${c.nome} – ${c.numero}`).join('\n') + '\n\n' : '') +
+      (todos.length ? todos.map(c => `• ${c.nome} – ${CELULARES.numeroClicavel(c.numero)}`).join('\n') + '\n\n' : '') +
       (sem.length ? `Sem celular (${sem.length}): ${sem.join(', ')}.\n\n` : '') +
       'Para cadastrar, mande /celulares seguido da lista, uma linha por deputado:\n' +
       '/celulares\nMarreca Filho – (98) 98765-4321\nTiago Dimas – 63 99876-5432\n\n' +
@@ -2001,19 +2001,7 @@ bot.command('celular', async ctx => {
   const { aceitos, desconhecidos } = CELULARES.conferirComBancada(itens, await CELULARES.bancadaPodemos());
   if (desconhecidos.length) return ctx.reply(`Não achei "${desconhecidos[0].nome}" na bancada do Podemos. Use o nome parlamentar, como aparece no painel de votação.`);
   CELULARES.salvarCelulares(aceitos, nomeDe(ctx));
-  return ctx.reply(`✅ ${aceitos[0].nome} – ${aceitos[0].numero}`);
-});
-// Teste (temporário): o Telegram não tornou clicável o formato "+55 11 9XXXX-XXXX". Manda o mesmo
-// número em formatos diferentes para ver, no celular, qual deles vira link de ligação.
-bot.command('testecelular', async ctx => {
-  const bloqueio = soAdminNoPrivado(ctx);
-  if (bloqueio) return ctx.reply(bloqueio);
-  const n = '+55 11 98733-4807', d = n.replace(/[^\d+]/g, '');
-  await ctx.reply(`A) ${n}\nB) ${n.replace(/ /g, '-')}\nC) ${d}\nD) (11) 98733-4807\nE) 11987334807`);
-  const t = `F) ${n}`;
-  try { await ctx.reply(t, { entities: [{ type: 'phone_number', offset: 3, length: n.length }] }); }
-  catch (e) { await ctx.reply(`F) o Telegram recusou a marcação de telefone: ${e.description || e.message}`); }
-  return ctx.reply('Toque em cada número (A a F) e me diga quais abrem a ligação.');
+  return ctx.reply(`✅ ${aceitos[0].nome} – ${CELULARES.numeroClicavel(aceitos[0].numero)}`);
 });
 
 // Resposta regimental: a NORMA (artigos do RICD). Até 30/11/2026 vinha seguida dos precedentes

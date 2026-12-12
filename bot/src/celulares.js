@@ -3,8 +3,8 @@
 // CELULARES DA BANCADA (11/12/2026) — /celulares e /celular, só do administrador.
 //
 // Pedido da Liderança: na mensagem de quem do Podemos ainda não votou, o celular ao lado do nome, para ligar com um
-// toque. O número vai como TEXTO, no formato internacional (+55 61 98765-4321): o WhatsApp e o Telegram reconhecem
-// número assim e, no celular, o toque abre a opção de ligar. Link "tel:" não é possível — o Telegram só aceita, em
+// toque. O número vai como TEXTO, no formato internacional com hífens (+55-61-98765-4321): o
+// Telegram só torna tocável esse formato (com espaços, não — teste de 12/12/2026) e, no celular, o toque abre a ligação. Link "tel:" não é possível — o Telegram só aceita, em
 // mensagem de bot, link de página (http/https/tg) —, e a mensagem do acompanhamento é texto puro de propósito (é
 // editada a cada poucos segundos e não pode falhar por causa de marcação).
 //
@@ -117,4 +117,8 @@ function conferirComBancada(itens, bancada) {
   return { aceitos, desconhecidos };
 }
 
-module.exports = { chaveNome, normalizarNumero, lerLista, listarCelulares, celularDe, salvarCelulares, removerCelular, bancadaPodemos, conferirComBancada, ARQUIVO };
+/** Formato que o Telegram torna clicável (testado em 12/12/2026: "+55-11-98733-4807" abre a ligação;
+ *  "+55 11 98733-4807", com espaços, não). O número é guardado com espaços e convertido só na exibição. */
+function numeroClicavel(n) { return String(n || '').trim().replace(/\s+/g, '-'); }
+
+module.exports = { chaveNome, normalizarNumero, numeroClicavel, lerLista, listarCelulares, celularDe, salvarCelulares, removerCelular, bancadaPodemos, conferirComBancada, ARQUIVO };
