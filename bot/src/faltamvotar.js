@@ -19,7 +19,7 @@ const CELULARES = require('./celulares');
 // Celular ao lado do nome (11/12/2026, /celulares): o número vai como texto, no formato internacional, e o WhatsApp
 // e o Telegram o tornam tocável no celular. Sem cadastro, o nome sai sozinho. Trocável nos testes.
 let _celularDe = nome => { try { return CELULARES.celularDe(nome); } catch (_) { return ''; } };
-const linhaDeputado = n => { const c = _celularDe(n); return `• ${n}${c ? ` – ${c}` : ''}`; };
+const linhaDeputado = n => { const c = _celularDe(n); return `• ${n}${c ? ` – ${CELULARES.numeroClicavel(c)}` : ''}`; };
 
 const VOT_URL = id => `https://infoleg.camara.leg.br/ws-plenario/votacao/${id}`;
 const REGEX_PODE = /^PODE(MOS)?$/i;

@@ -1,8 +1,8 @@
 // SisPode — Sistemas Legislativos · Autor: Vinicius Lara (VLQ) · © 2025-2026
 // Bot · celulares da bancada na lista de quem falta votar (/celulares, 11/12/2026).
 //
-// O celular sai como TEXTO, ao lado do nome, no formato internacional (+55 DD 9XXXX-XXXX), que o WhatsApp e o
-// Telegram tornam tocável no celular. Os números ficam só em bot/dados (o teste usa uma pasta temporária).
+// O celular sai como TEXTO, ao lado do nome, no formato internacional com hífens (+55-DD-9XXXX-XXXX), que o
+// Telegram torna tocável no celular (com espaços, não). Os números ficam só em bot/dados (o teste usa uma pasta temporária).
 // Uso: node testes/bot-celulares.test.js
 const fs = require('fs'), os = require('os'), path = require('path');
 const RAIZ = path.join(__dirname, '..');
@@ -36,6 +36,7 @@ ok(C.chaveNome('Olíval MARQUES (PA)') === C.chaveNome('Olival Marques'), 'acent
 
 console.log('\n== gravação local ==');
 C.salvarCelulares(r.aceitos, 'Admin');
+ok(C.numeroClicavel('+55 11 98733-4807') === '+55-11-98733-4807', 'na exibição, hífens no lugar dos espaços (formato que o Telegram torna clicável)');
 ok(C.celularDe('Tiago Dimas (TO)') === '+55 63 99876-5432' && C.celularDe('Fulano (SP)') === '', 'o celular é achado pelo nome do painel ("Nome (UF)")');
 ok(fs.existsSync(path.join(cfg.DADOS_DIR, 'celulares.json')), 'fica em bot/dados/celulares.json (fora do git e do Firebase)');
 ok(C.removerCelular('Olival Marques') && C.celularDe('Olival Marques (PA)') === '' && !C.removerCelular('Olival Marques'), '/celular Nome apagar');
@@ -43,9 +44,9 @@ ok(C.removerCelular('Olival Marques') && C.celularDe('Olival Marques (PA)') === 
 console.log('\n== na mensagem de quem falta votar ==');
 const retrato = { aberta: true, prop: 'PEC 26/2026', total: 28, votaram: 25, naoVotaram: ['Marreca Filho (MA)', 'Olival Marques (PA)', 'Tiago Dimas (TO)'], casaRegistrou: 456, casaTotal: 513 };
 const enc = F.formatarAcompanhamento(retrato, { estado: 'encerrada', titulo: 'PEC Nº 26/2026 - DTQ 10 - PSB', leituraDe: '12:18:28' });
-ok(enc.endsWith('• Marreca Filho (MA) – +55 98 98765-4321\n• Olival Marques (PA)\n• Tiago Dimas (TO) – +55 63 99876-5432'), 'acompanhamento no grupo: o celular ao lado do nome; sem cadastro, o nome sozinho');
-ok(/• Tiago Dimas \(TO\) – \+55 63 99876-5432/.test(F.formatarAcompanhamento(retrato, { hora: '12:10:00' })), 'também com a votação em curso');
-ok(/• Tiago Dimas \(TO\) – \+55 63 99876-5432/.test(F.formatarFaltantes(retrato)) && /• Tiago Dimas \(TO\) – \+55 63 99876-5432/.test(F.formatarFaltantesTexto(retrato)), '/faltamvotar e a pergunta em texto livre também');
+ok(enc.endsWith('• Marreca Filho (MA) – +55-98-98765-4321\n• Olival Marques (PA)\n• Tiago Dimas (TO) – +55-63-99876-5432'), 'acompanhamento no grupo: o celular ao lado do nome; sem cadastro, o nome sozinho');
+ok(/• Tiago Dimas \(TO\) – \+55-63-99876-5432/.test(F.formatarAcompanhamento(retrato, { hora: '12:10:00' })), 'também com a votação em curso');
+ok(/• Tiago Dimas \(TO\) – \+55-63-99876-5432/.test(F.formatarFaltantes(retrato)) && /• Tiago Dimas \(TO\) – \+55-63-99876-5432/.test(F.formatarFaltantesTexto(retrato)), '/faltamvotar e a pergunta em texto livre também');
 ok(!/[*_\[\]`]/.test(enc.split('\n').slice(-3).join('\n')), 'texto puro: nenhuma marcação que possa quebrar a edição da mensagem');
 
 console.log('\n== a ligação no bot ==');
