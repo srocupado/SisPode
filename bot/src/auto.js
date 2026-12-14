@@ -101,29 +101,6 @@ function linhasPareceresNovos(a) {
   if (a.erro) L.push(`⚠ A verificação de parecer novo não rodou (${a.erro}). Confira no painel, em "Verificar atualizações".`);
   return L;
 }
-/**
- * Resposta do /atualizacoes (14/12/2026): o resultado do "Verificar atualizações" do painel, sem regerar nada.
- * r: { verificadas, novos: [{ item, parecer, editadaPor? }], inconclusas: [item], semNota }.
- */
-function textoAtualizacoesPauta(titulo, r) {
-  const L = [`🔎 *Verificar atualizações* — ${titulo}`, ''];
-  if (!r.verificadas) {
-    L.push('Nenhuma nota de projeto nesta pauta para verificar.');
-  } else if (!(r.novos || []).length && !(r.inconclusas || []).length) {
-    L.push(`✅ As ${r.verificadas} notas de projeto estão em dia: não saiu parecer nem substitutivo novo depois delas.`);
-  } else {
-    if ((r.novos || []).length) {
-      L.push(`⚠️ ${r.novos.length} de ${r.verificadas} nota(s) podem estar *desatualizadas*:`);
-      for (const n of r.novos) L.push(`• ${n.item}: ${n.parecer}${n.editadaPor ? ` (nota editada por ${n.editadaPor})` : ''}`);
-      L.push('', 'Para atualizar, gere a nota de novo no painel ("Gerar nova") ou peça aqui a nota do item.');
-    } else {
-      L.push(`✅ Nenhuma das notas verificadas está desatualizada.`);
-    }
-    if ((r.inconclusas || []).length) L.push('', `❔ Não consegui verificar (a Câmara não respondeu): ${r.inconclusas.join(', ')}.`);
-  }
-  if (r.semNota) L.push('', `ℹ️ ${r.semNota} projeto(s) da pauta ainda sem nota — não entram na verificação.`);
-  return L.join('\n');
-}
 const nomePdf = titulo => `${String(titulo || '').replace(/[^\w\- ]+/g, '').trim() || 'pauta'}.pdf`;
 
 /** Corta o texto em pedaços que cabem numa mensagem do Telegram (4096 caracteres), sempre em quebra de linha. */
@@ -284,4 +261,4 @@ async function retomarRotinasInterrompidas(cfg) {
   return feitas;
 }
 
-module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoAtualizacao, textoProgresso, textoResumo, linhasPareceresNovos, textoAtualizacoesPauta, cargaResponsaveis, nomePdf, chaveItem, pautaBR };
+module.exports = { autoLigado, setAutoLigado, statusAuto, rotinaAuto, retomarRotinasInterrompidas, fatiar, textoInicio, textoAtualizacao, textoProgresso, textoResumo, linhasPareceresNovos, cargaResponsaveis, nomePdf, chaveItem, pautaBR };

@@ -161,48 +161,40 @@ const cfg = {
   repub.push({ ordem: 5, titulo: 'PL 9999/2026', proposicao_: { siglaTipo: 'PL', numero: 9999, ano: 2026, ementa: 'Institui o programa de teste.' } });
   const env4 = [], atual = [];
   const cfg4 = { ...cfg, api: { sendMessage: async (chat, texto) => { env4.push(texto); return {}; } }, aoAtualizarPauta: async (ev, dif) => { atual.push({ id: ev.id, dif }); } };
-  // A conferência lê primeiro a PÁGINA DA SESSÃO (14/12/2026): na republicação de 14/12 a página já tinha os 38 itens e
-  // os Dados Abertos seguiam com os 30 de antes — lendo a API primeiro, o bot não viu a pauta nova.
+  // O anúncio leu a página da sessão; a conferência lê primeiro a API, que segue a ordem do PDF. Mesma lista em
+  // outra ordem, vinda de outra fonte: não é mudança — a lista registrada passa a ser a da API, sem aviso.
   ok(fb[83243].fonte === 'portal', 'o registro diz de que fonte veio a lista anunciada');
-  const _portalOriginal = P.pautaEventoPortal;
-  let portalItens = null;   // lista que a página da sessão mostra (null = a página do fixture)
-  P.pautaEventoPortal = async (...a) => (portalItens ? { itens: portalItens } : _portalOriginal(...a));
-  const comoPortal = lista => lista.map(d => ({ sigla: d.proposicao_.siglaTipo, numero: String(d.proposicao_.numero), ano: String(d.proposicao_.ano), ementa: d.proposicao_.ementa }));
   apiPauta = [itens[1], itens[0], itens[2], itens[3], itens[4]].map((it, k) => ({ ordem: k + 1, titulo: `${it.sigla} ${it.numero}/${it.ano}`, proposicao_: { siglaTipo: it.sigla, numero: Number(it.numero), ano: Number(it.ano), ementa: it.ementa } }));
   m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
-  ok(m.length === 0 && env4.length === 0 && fb[83243].fonte === 'portal' && fb[83243].itens.map(x => x.c).join() === base5.join(),
-    'a página da sessão com a mesma pauta: sem aviso, mesmo com a API em outra ordem (a página vale)');
-  const ordemApi = base5;
-  // Caso de 14/12: a página republicada (item novo, um a menos, outro mudou de lugar) e a API ainda com a pauta antiga.
-  portalItens = comoPortal(repub);
+  ok(m.length === 0 && env4.length === 0 && fb[83243].fonte === 'api' && fb[83243].itens[0].c === base5[1] && /Paliativos/.test(fb[83243].itens[1].r),
+    'a mesma pauta lida pela API em outra ordem: sem aviso; a lista registrada passa a ser a da API (com os apelidos do anúncio)');
+  const ordemApi = fb[83243].itens.map(x => x.c);
+  pagina = semPauta; apiPauta = repub;   // a pauta republicada
   m = await C.tickConvocacoes(cfg4);
   ok(m.length === 0 && env4.length === 0, 'mudança vista pela primeira vez: ainda não avisa (confirma no ciclo seguinte)');
   m = await C.tickConvocacoes(cfg4);
   await new Promise(r => setTimeout(r, 20));
   const t4 = env4[0] || '';
   ok(m.length === 1 && /^🔄 \*PAUTA ATUALIZADA – SESSÃO EXTRAORDINÁRIA – TERÇA-FEIRA \(10\/11\) – 13h55\*\n\n➕ \*Entrou\*\n• PL 9999\/2026 \(Institui o programa de teste\)\n\n➖ \*Saiu\*\n• PL /.test(t4),
-    'confirmada pela página, com a API ainda atrasada (caso de 14/12/2026): o grupo recebe "PAUTA ATUALIZADA" com o que entrou e o que saiu');
+    'confirmada: o grupo recebe "PAUTA ATUALIZADA" com o que entrou e o que saiu');
   ok(ordemApi[4] === 'PL-5815-2025' && /↕️ \*Mudou de posição\*\n• PL 5815\/2025 \([^)]*\): do 5º para o 1º item/.test(t4) && /🗒️  \*Pauta\*\n1\. PL 5815\/2025 [\s\S]*\n5\. PL 9999\/2026 /.test(t4), '…o que mudou de posição e a pauta nova inteira, numerada');
   ok(atual.length === 1 && atual[0].id === 83243 && atual[0].dif.entrou.join() === 'PL-9999-2026' && atual[0].dif.saiu.length === 1, 'entrou e saiu matéria: o modo automático é chamado para atualizar a pauta no SisPode');
-  ok(fb[83243].itens.map(x => x.c).join() === repub.map(d => d.titulo.replace(' ', '-').replace('/', '-')).join() && fb[83243].atualizacoes === 1 && fb[83243].fonte === 'portal', 'o registro passa a ser a pauta nova');
+  ok(fb[83243].itens.map(x => x.c).join() === repub.map(d => d.titulo.replace(' ', '-').replace('/', '-')).join() && fb[83243].atualizacoes === 1, 'o registro passa a ser a pauta nova');
   m = await C.tickConvocacoes(cfg4);
   ok(m.length === 0 && env4.length === 1 && atual.length === 1, 'o ciclo seguinte não repete');
-  portalItens = []; pagina = semPauta;   // a página fora; a API, atrasada, ainda com a pauta de antes
-  m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
-  ok(m.length === 0 && env4.length === 1 && fb[83243].fonte === 'portal', 'página fora e a API atrasada: não anuncia "saíram" itens que não saíram (espera a página)');
   apiPauta = null;   // as duas fontes sem itens (fora do ar)
   m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
   ok(m.length === 0 && env4.length === 1, 'pauta ilegível nunca vira "saíram todos"');
-  portalItens = comoPortal(repub.slice(0, 4));   // um item a menos num ciclo só…
+  apiPauta = repub.slice(0, 4);   // um item a menos num ciclo só…
   m = await C.tickConvocacoes(cfg4);
-  portalItens = comoPortal(repub);              // …e de volta no seguinte
+  apiPauta = repub;              // …e de volta no seguinte
   m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
   ok(m.length === 0 && env4.length === 1, 'leitura diferente num ciclo só (página pela metade) não vira aviso');
   // registro de antes desta versão (sem a lista): ganha a lista em silêncio
   delete fb[83243].itens; C._limparMemoria && C._limparMemoria();
   m = await C.tickConvocacoes(cfg4); m = await C.tickConvocacoes(cfg4);
   ok(m.length === 0 && env4.length === 1 && (fb[83243].itens || []).length === 5, 'registro antigo, sem a lista anunciada: guarda a lista atual e não avisa (não há com o que comparar)');
-  apiPauta = null; portalItens = null; P.pautaEventoPortal = _portalOriginal;
+  apiPauta = null;
 
   console.log('\n== formato do WhatsApp ==');
   const md = W.payloadWhatsApp('sendMessage', { chat_id: 1, text: 'Anunciado o *PL 1/2026* — veja [a pauta](https://x.y/p)', parse_mode: 'Markdown' });

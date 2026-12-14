@@ -173,7 +173,6 @@ FERRAMENTAS DE CONSULTA (o resultado volta para você continuar raciocinando):
 const CATALOGO_ACOES = `
 AÇÕES DO BOT (executam um fluxo pronto e encerram sua vez — use quando o usuário PEDIR a ação):
 - "verificar_pauta" {}: buscar on-line se há Pauta da Semana nova / Ordem do Dia de hoje.
-- "verificar_atualizacoes" {}: o "Verificar atualizações" do painel — confere na Câmara se saiu parecer ou substitutivo novo depois das notas da pauta em uso (notas/projetos desatualizados). Use para "os projetos da pauta estão atualizados?", "tem nota desatualizada?", "saiu parecer novo?". NÃO é buscar pauta nova no site (isso é "verificar_pauta").
 - "escolher_pauta" {}: listar as pautas guardadas para o usuário escolher qual usar.
 - "importar_pauta" {}: importar a Pauta da Semana (pede confirmação).
 - "ordem_do_dia" {}: importar a Ordem do Dia de hoje.
@@ -239,7 +238,7 @@ async function conversar({ userId, perfil, texto, dados = {} }) {
   // MAX_CONSULTAS antes da terceira, e o usuário recebe "atingi o limite de
   // consultas" com 9 comissões por olhar. Como DADO, resolve em UMA consulta e
   // ainda sobra volta para o agente ler o resultado.
-  const ACOES = ['verificar_pauta', 'verificar_atualizacoes', 'escolher_pauta', 'importar_pauta', 'ordem_do_dia', 'ver_nota',
+  const ACOES = ['verificar_pauta', 'escolher_pauta', 'importar_pauta', 'ordem_do_dia', 'ver_nota',
     'perguntar', 'listar_documentos', 'baixar_documentos', 'votacao', 'resumo', 'faltam_votar',
     'digest', 'analisar', 'nota_avulsa', 'zap', 'exportar', 'ajuda'];
   const DADOS = { ...dados, situacao_proposicao: situacaoProposicao, pagina_oficial: paginaOficial };

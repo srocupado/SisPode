@@ -18,8 +18,8 @@ const { descobrirSessaoPortal, paginaSessao, parseItens, parsePlacarPortal, iden
 const { importarOrdemDoDiaDeHoje, importarOrdemDoDia, eventosDeliberativos, buscarOrdemDoDia, itensDaPauta } = require('./src/odd');
 const { definirPautaAtiva, pautaDoUsuario } = require('./src/sessao');
 const { imagemVotacao } = require('./src/imagem');
-const { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, verificarAtualizacoesPauta } = require('./src/worker');
-const { setAutoLigado, statusAuto, autoLigado, rotinaAuto, retomarRotinasInterrompidas, textoAtualizacoesPauta } = require('./src/auto');
+const { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao } = require('./src/worker');
+const { setAutoLigado, statusAuto, autoLigado, rotinaAuto, retomarRotinasInterrompidas } = require('./src/auto');
 const { criarRevezamento } = require('./src/auto-chaves');
 const ZAP = require('./src/zap');
 const { SIGLAS_AVULSA, entradaDoTexto, refDoTexto: refAvulsaDoTexto, pedidoDeAvulsa, refDoPdf, resolverProposicao, resumoNotasExistentes, rotuloProp, chaveProp } = require('./src/avulsa');
@@ -81,7 +81,6 @@ const TEXTO_AJUDA =
   '/listar — lista os itens da pauta em uso\n' +
   '/analisar — gera as notas técnicas da pauta importada (na sua chave; pede confirmação)\n' +
   '/exportar — gera o PDF institucional da pauta com as análises\n' +
-  '/atualizacoes — verifica se saiu parecer ou substitutivo novo depois das notas da pauta (o "Verificar atualizações" do painel)\n' +
   '/avulsa PL 1234/2025 — nota técnica de proposição FORA da pauta, em PDF institucional (sem índice), para conteúdo avulso ao parlamentar. Aceita o número, o link da Câmara, ou /avulsa e depois o PDF da proposição; também entende o pedido por texto ou voz ("gerar uma nota avulsa do PLP 42 de 2023") (no privado; na sua chave; pede confirmação)\n' +
   '/perguntar PL 1234/2026 <pergunta> — pergunta sobre um item da pauta (usa a nota técnica e os documentos da matéria)\n' +
   '/perguntar <pergunta> — pergunta sobre a pauta em geral\n' +
@@ -1468,33 +1467,6 @@ async function cmdExportar(ctx) {
 }
 bot.command('exportar', cmdExportar);
 
-// ---------- /atualizacoes — o "Verificar atualizações" do painel (14/12/2026) ----------
-// Confere, na Câmara, se saiu parecer ou substitutivo novo depois das notas de projeto da pauta em uso. Só
-// verifica (nada é regerado, nenhuma chave de IA é usada).
-async function cmdAtualizacoes(ctx) {
-  if (_workerOcupado) return ctx.reply('Já há uma geração/exportação em andamento — aguarde terminar e peça de novo.');
-  _workerOcupado = true;   // antes de qualquer await (ver a trava em ana:ok)
-  let aviso = null;
-  try {
-    await ctx.replyWithChatAction('typing');
-    const pauta = await pautaDoUsuario(ctx.from.id);
-    if (!pauta) return await ctx.reply('Nenhuma pauta importada no SisPode ainda. Use /importar.');
-    const titulo = pauta.nome || pauta.titulo || pauta.id;
-    aviso = await ctx.reply(`🔎 Verificando se as notas de "${titulo}" estão atualizadas (consulta a Câmara item a item; 1–3 min)…`);
-    const r = await verificarAtualizacoesPauta({ pautaId: pauta.id });
-    await ctx.api.deleteMessage(aviso.chat.id, aviso.message_id).catch(() => {});
-    const texto = textoAtualizacoesPauta(titulo, r);
-    try { await ctx.reply(texto, { parse_mode: 'Markdown' }); } catch (_) { await ctx.reply(texto.replace(/\*/g, '')); }
-  } catch (e) {
-    console.error('/atualizacoes falhou:', e);
-    if (aviso) await ctx.api.editMessageText(aviso.chat.id, aviso.message_id, `Erro ao verificar as atualizações: ${e.message}`).catch(() => {});
-    else await ctx.reply(`Erro ao verificar as atualizações: ${e.message}`).catch(() => {});
-  } finally {
-    _workerOcupado = false;
-  }
-}
-bot.command('atualizacoes', cmdAtualizacoes);
-
 // ---------- /avulsa — nota técnica de proposição FORA da pauta (PDF institucional sem índice) ----------
 // O servidor manda o número, o link da Câmara ou o PDF da proposição; o bot identifica, mostra o que achou
 // e pede confirmação (a geração roda na chave dele, como o /analisar). A nota sai pelo worker, com o código
@@ -2528,7 +2500,6 @@ async function executarDecisao(ctx, decisao) {
     case 'zap':                return cmdZap(ctx, String(decisao.argumentos.pergunta || ''));
     case 'digest':             return cmdDigest(ctx);
     case 'exportar':           return cmdExportar(ctx);
-    case 'verificar_atualizacoes': return cmdAtualizacoes(ctx);
     case 'ajuda':              return ctx.reply(TEXTO_AJUDA);
     case 'responder':       return ctx.reply(decisao.argumentos.texto || 'Certo!');
     default:                return ctx.reply(TEXTO_AJUDA);
@@ -3001,7 +2972,6 @@ const MENU_COMANDOS = [
   { command: 'ordemdodia',     description: 'Importar a Ordem do Dia de hoje' },
   { command: 'analisar',       description: 'Gerar as notas técnicas (na sua chave)' },
   { command: 'exportar',       description: 'PDF institucional da pauta' },
-  { command: 'atualizacoes',   description: 'Notas da pauta desatualizadas? (parecer novo)' },
   { command: 'avulsa',         description: 'Nota técnica de proposição fora da pauta (PDF)' },
   { command: 'digest',         description: '📺 Radar de imprensa + minutas (assinantes)' },
   { command: 'rodaviva',       description: '📺 Resumo da entrevista do Roda Viva (segunda)' },
