@@ -40,6 +40,7 @@
 // mandar em dobro).
 
 const PORTAL = require('./comissoes-portal');
+const AUTORIA = require('./autoria-podemos');
 const { fbGet, fbPatch } = require('./firebase');
 const { carregarAnaliseMaisRecente } = require('./perguntar');
 const { pautaAtualImportada } = require('./pauta');
@@ -178,6 +179,7 @@ const chaveDe = r => `${r.sigla}-${r.numero}-${r.ano}`;
 function itensDoPortal(ev) {
   return (ev.itens || []).filter(i => i.sigla && i.numero && i.ano).map(i => ({
     sigla: i.sigla, numero: i.numero, ano: i.ano, ementa: i.ementa || '', alvo: alvoDaUrgencia(i.sigla, i.ementa),
+    ...(i.relator ? { relator: i.relator, relPartido: i.relPartido || '' } : {}),
   }));
 }
 /** Itens de /eventos/{id}/pauta → mesmo formato. O título traz a matéria; a ementa vem da proposição que bate com ele. */
@@ -201,6 +203,7 @@ function itensDaApi(dados) {
     if (!it.alvo && it.sigla === 'REQ' && rel && rel.siglaTipo && /urg[êe]ncia|^$/i.test(it.ementa))
       it.alvo = { sigla: String(rel.siglaTipo).toUpperCase(), numero: String(rel.numero), ano: String(rel.ano), ementa: '' };
     if (it.alvo && rel && rel.siglaTipo === it.alvo.sigla && String(rel.numero) === it.alvo.numero && String(rel.ano) === it.alvo.ano) it.alvo.ementa = rel.ementa || '';
+    if (d.relator && d.relator.nome) { it.relator = d.relator.nome; it.relatorId = d.relator.id || ''; }
     out.push(it);
   }
   return out;
@@ -209,7 +212,8 @@ function itensDaApi(dados) {
 /** "O que será votado (apelido)" — o mesmo título do índice da extensão. */
 function linhaItem(it, apelido, n) {
   const oQue = it.alvo ? `Urgência ao ${ref(it.alvo.sigla, it.alvo.numero, it.alvo.ano)}` : ref(it.sigla, it.numero, it.ano);
-  return `${n}. ${oQue}${apelido ? ` (${apelido})` : ''}`;
+  // it.condicao: ", DE AUTORIA DO DEP. X" / ", RELATADO PELO DEP. Y" (autoria-podemos.js, 14/12/2026)
+  return `${n}. ${oQue}${it.condicao || ''}${apelido ? ` (${apelido})` : ''}`;
 }
 
 // Apelido de reserva (sem IA): primeira oração da ementa, encurtada — o da extensão.
@@ -352,7 +356,10 @@ async function apelidoDoItem(it, { perfil, pautaImportada }) {
 }
 
 async function linhasDaPauta(itens, opts) {
-  const aps = await Promise.all(itens.map(it => apelidoDoItem(it, opts)));
+  const [aps] = await Promise.all([
+    Promise.all(itens.map(it => apelidoDoItem(it, opts))),
+    Promise.all(itens.map(async it => { if (it.condicao === undefined) it.condicao = await (opts && opts.condicao || AUTORIA.condicaoDoItem)(it).catch(() => ''); })),
+  ]);
   return itens.map((it, i) => linhaItem(it, aps[i], i + 1));
 }
 
