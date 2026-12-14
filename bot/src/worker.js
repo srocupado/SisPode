@@ -202,14 +202,16 @@ async function gerarEAguardar(page, { onProgress, timeoutMin = 45 } = {}) {
  * por polling, como no "Gerar todas").
  * Devolve { verificadas, novos: [{ item, parecer, regerada, editadaPor?, erro? }], inconclusas: [item] }.
  */
-async function conferirPareceresNovos(page, { desde, regerar = true, onProgress, timeoutItemMin = 12, esperaMs = 5000, folgaMs = 4000 } = {}) {
+async function conferirPareceresNovos(page, { desde, regerar = true, soVerificar = false, onProgress, timeoutItemMin = 12, esperaMs = 5000, folgaMs = 4000 } = {}) {
   /* eslint-disable no-undef */
-  const candidatos = await page.evaluate(async desde => {
+  // soVerificar (/atualizacoes, 14/12/2026): só a conferência, como o botão do painel — todas as notas de projeto,
+  // inclusive as feitas com documentos do analista (a rotina automática as deixa de fora porque as regeraria).
+  const candidatos = await page.evaluate(async ([desde, todas]) => {
     const itens = state.pauta.itens;
     // Pauta recém-importada sem "Gerar todas" (administrador sem chave): as notas da equipe ainda não foram lidas.
     await Promise.all(itens.filter(it => !it.analise).map(it => fbCarregarAnalise(it).then(a => { if (a) { it.analise = a; it.analiseStatus = 'ok'; } }).catch(() => {})));
-    return itens.map((it, i) => ({ i, it })).filter(({ it }) => it.tipoCategoria === 'projeto' && it.analise?.documentos && !it.analise.docsDoAnalista && String(it.analise.geradoEm || '') < desde).map(({ i }) => i);
-  }, desde);
+    return itens.map((it, i) => ({ i, it })).filter(({ it }) => it.tipoCategoria === 'projeto' && it.analise?.documentos && (todas || (!it.analise.docsDoAnalista && String(it.analise.geradoEm || '') < desde))).map(({ i }) => i);
+  }, [desde, soVerificar]);
   const out = { verificadas: candidatos.length, novos: [], inconclusas: [] };
   for (const i of candidatos) {
     let d;
@@ -226,6 +228,7 @@ async function conferirPareceresNovos(page, { desde, regerar = true, onProgress,
     if (!d.parecer) continue;
     const novo = { item: d.item, parecer: d.parecer, regerada: false, ...(d.editadaPor ? { editadaPor: d.editadaPor } : {}) };
     out.novos.push(novo);
+    if (soVerificar) continue;
     if (!regerar) { novo.erro = 'sem chave de IA'; continue; }
     if (onProgress) { try { await onProgress({ regerando: d.item }); } catch (_) {} }
     try {
@@ -660,4 +663,23 @@ async function resumoSessao({ pautaId, dataISO }) {
   }
 }
 
-module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, instalarRevezamentoNaPagina, ESPERA_2A_RODADA_MS, emUso: () => _emUso } };
+/**
+ * /atualizacoes (14/12/2026): o botão "Verificar atualizações" do painel, pelo bot — confere, na Câmara, se saiu
+ * documento operativo novo (parecer, substitutivo) depois de cada nota de projeto da pauta. Só verifica: nada é
+ * regerado. Devolve { verificadas, novos: [{ item, parecer, editadaPor? }], inconclusas: [item], semNota: n }.
+ */
+async function verificarAtualizacoesPauta({ pautaId, onProgress }) {
+  const { page } = await abrirPainel({});
+  try {
+    await carregarPauta(page, pautaId);
+    const r = await conferirPareceresNovos(page, { desde: new Date().toISOString(), soVerificar: true, onProgress });
+    /* eslint-disable no-undef */
+    r.semNota = await page.evaluate(() => state.pauta.itens.filter(it => it.tipoCategoria === 'projeto' && !it.analise?.documentos).length).catch(() => 0);
+    /* eslint-enable no-undef */
+    return r;
+  } finally {
+    await soltarPainel(page);
+  }
+}
+
+module.exports = { analisarPauta, exportarPdfPauta, resumoSessao, notaAvulsa, rotinaPautaDaSessao, verificarAtualizacoesPauta, fecharNavegador, _teste: { abrirPainel, soltarPainel, conferirPareceresNovos, instalarRevezamentoNaPagina, ESPERA_2A_RODADA_MS, emUso: () => _emUso } };

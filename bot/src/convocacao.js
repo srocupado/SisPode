@@ -370,8 +370,14 @@ const registroItens = (itens, linhas) => itens.map((it, i) => ({ c: chaveDe(it),
  */
 async function vigiarAtualizacao(ev, ja, cfg, destino, gravar) {
   const id = String(ev.id);
-  const { itens, fonte } = await pautaDaSessaoComFonte(ev.id, { apiPrimeiro: true });
+  // A PÁGINA DA SESSÃO (portal) primeiro (14/12/2026): na republicação da Ordem do Dia de 14/12 (8 itens incluídos), a
+  // página já tinha os 38 itens e os Dados Abertos seguiam com os 30 de antes — lendo a API primeiro, o bot não viu a
+  // pauta nova. A ordem das duas fontes não é comparável; isso já é tratado abaixo (mudança de posição só na mesma fonte).
+  const { itens, fonte } = await pautaDaSessaoComFonte(ev.id);
   if (!itens.length) return null;   // fonte fora do ar ou página sem itens: nunca "saíram todos"
+  // Registro feito pela página e ela fora do ar neste ciclo: a API pode estar atrasada (sem os itens incluídos) —
+  // compará-la com o registro anunciaria "saíram" itens que não saíram. Espera a página voltar.
+  if (ja.fonte === 'portal' && fonte === 'api' && Array.isArray(ja.itens)) return null;
   const novas = itens.map(chaveDe);
   if (!Array.isArray(ja.itens)) {
     const base = { itens: registroItens(itens), hora: ev.hora || '', data: ev.data || '', fonte };
