@@ -455,6 +455,7 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
       // ou ao gerar): sem isto, o PDF de uma importação sem geração sairia vazio.
       await Promise.all(itens.filter(it => !it.analise).map(it => fbCarregarAnalise(it).then(a => { if (a) { it.analise = a; it.analiseStatus = 'ok'; } }).catch(() => {})));
       try { await prepararApelidos(itens); } catch (_) {}
+      if (typeof carregarGeneroPodemos === 'function') await carregarGeneroPodemos();   // "DA DEP." nas deputadas
       const logo = await carregarLogoDataUrl();
       return {
         apelidos: montarMensagemApelidos().texto,

@@ -6575,6 +6575,50 @@ function relatoriaPodemos(it) {
   return /\bPODE\b/i.test(it.relator?.partido || '');
 }
 
+// ---------- Autoria e relatoria do Podemos no título dos apelidos (14/12/2026; pedido da Liderança) ----------
+// "▪️ *PL 5389/2019, DE AUTORIA DO DEP. MARRECA FILHO* (apelido)": autoria = 1º signatário (ou signatário único)
+// do Podemos — coautoria e autoria em apensado ficam de fora; relatoria = relator do Podemos em Plenário. Com os
+// dois, "…, DE AUTORIA DO DEP. X E RELATADO PELO DEP. Y". O gênero ("DA DEP.", "PELA DEP.") vem do cadastro da
+// Câmara: as deputadas do Podemos (siglaSexo=F), lidas uma vez por sessão do painel.
+const _chaveNomeDep = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/^(dep(utad[oa])?\.?\s+)/i, '').replace(/[^a-z0-9 ]/gi, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+async function carregarGeneroPodemos() {
+  if (state.generoPodemos) return state.generoPodemos;
+  try {
+    const [todos, fem] = await Promise.all([
+      fetchJson(`${API_BASE}/deputados?siglaPartido=PODE&itens=100`),
+      fetchJson(`${API_BASE}/deputados?siglaPartido=PODE&siglaSexo=F&itens=100`),
+    ]);
+    const idsF = new Set((fem.dados || []).map(d => String(d.id)));
+    const porNome = new Map((todos.dados || []).map(d => [_chaveNomeDep(d.nome), String(d.id)]));
+    state.generoPodemos = { idsF, porNome };
+  } catch (e) {
+    console.warn('Gênero das deputadas do Podemos não consultado (vai "DO DEP."):', e.message);
+    return { idsF: new Set(), porNome: new Map() };   // não cacheia a falha
+  }
+  return state.generoPodemos;
+}
+function _ehDeputada(gen, { id, nome }) {
+  if (!gen) return false;
+  const k = id ? String(id) : gen.porNome.get(_chaveNomeDep(nome));
+  return !!(k && gen.idsF.has(k));
+}
+// O 1º signatário do Podemos (ordemAssinatura 1). Sem a ordem na API (dados antigos), vale o autor do Podemos só
+// quando ele é o único autor da proposição.
+function autorPrincipalPodemos(it) {
+  const aut = it.enriquecimento?.autores || [];
+  const temOrdem = aut.some(a => Number.isFinite(Number(a.ordem)));
+  return temOrdem ? aut.find(a => a.isPodemos && Number(a.ordem) === 1) || null
+    : (aut.length === 1 && aut[0].isPodemos ? aut[0] : null);
+}
+function condicaoPodemosNoTitulo(it, gen = state.generoPodemos) {
+  const maiusc = n => String(n || '').trim().toLocaleUpperCase('pt-BR');
+  const partes = [];
+  const a = autorPrincipalPodemos(it);
+  if (a && a.nome) partes.push(`DE AUTORIA ${_ehDeputada(gen, { id: a.idDeputado, nome: a.nome }) ? 'DA' : 'DO'} DEP. ${maiusc(a.nome)}`);
+  if (relatoriaPodemos(it) && it.relator?.nome) partes.push(`RELATADO ${_ehDeputada(gen, { nome: it.relator.nome }) ? 'PELA' : 'PELO'} DEP. ${maiusc(it.relator.nome)}`);
+  return partes.length ? `, ${partes.join(' E ')}` : '';
+}
+
 // Requerimento de urgência com o projeto identificado (o recurso, REC, tem regra própria: apurarRecurso).
 function ehUrgenciaComProjeto(it) {
   return !!(it && it.tipoCategoria === 'requerimento' && it.sigla !== 'REC' && it.projetoUrgenciado && it.projetoUrgenciado.sigla && it.projetoUrgenciado.sigla !== 'REQ');
@@ -7026,7 +7070,7 @@ function montarMensagemApelidos() {
   // PL …", "PL …" — deixando só o apelido (entre parênteses) sem negrito.
   const linhas = itens.map(it => {
     const ap = (it.apelido || it.analise?.apelido || '').trim();
-    return `▪️ *${tituloVotacao(it)}*${ap ? ` (${ap})` : ''}`;
+    return `▪️ *${tituloVotacao(it)}${condicaoPodemosNoTitulo(it)}*${ap ? ` (${ap})` : ''}`;
   });
   return { texto: linhas.join('\n'), total: itens.length };
 }
@@ -7043,6 +7087,7 @@ async function copiarApelidos() {
     await Promise.all(pend.map(it => enriquecerItem(it).catch(() => {})));
   }
   try { await prepararApelidos(itens); } catch (_) {}
+  await carregarGeneroPodemos();
   const { texto, total } = montarMensagemApelidos();
   const ok = await copiarParaAreaTransferencia(texto);
   mostrarToast(
