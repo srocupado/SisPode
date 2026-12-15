@@ -290,7 +290,7 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
   const pagina = fs.readFileSync(path.join(RAIZ, 'analise.html'), 'utf8'), tela = fs.readFileSync(path.join(RAIZ, 'analise.js'), 'utf8'), ia = fs.readFileSync(path.join(RAIZ, 'ia-comum.js'), 'utf8');
   const ordem = ['especialistas.js', 'dossie.js', 'pe5-coleta.js', 'pe5-prompts.js', 'pe5-conferencia.js', 'pe5-pipeline.js', 'pe5-html.js', 'analise.js'].map(s => pagina.indexOf(`<script src="${s}">`));
   ok(ordem.every(i => i > 0) && ordem.every((x, i) => i === 0 || x > ordem[i - 1]), 'analise.html carrega os cinco arquivos novos, antes do analise.js');
-  ok(/const p = await gerarParecerPE5\(ctx, io\);/.test(tela) && /opcoes: \{ maxSaida: 32000, pensar: pensar \|\| 'medio', stream: true, \.\.\.\(buscas \? \{ maxBuscas: buscas \} : \{\}\), \.\.\.\(ler \? \{ lerPaginas: true \} : \{\}\) \}/.test(tela), 'o botão gera pelo pipeline novo, com o nível de raciocínio de cada etapa');
+  ok(/const p = await gerarParecerPE5\(ctx, io\);/.test(tela) && /opcoes: \{ maxSaida: 32000, pensar: pensar \|\| 'medio', stream: true, \.\.\.\(buscas \? \{ maxBuscas: buscas \} : \{\}\), \.\.\.\(ler \? \{ lerPaginas: true \} : \{\}\), \.\.\.\(json \? \{ json: true \} : \{\}\) \}/.test(tela), 'o botão gera pelo pipeline novo, com o nível de raciocínio de cada etapa');
   ok(/const novoFormato = p\.versao === 5;/.test(tela) && /htmlConferenciaPE5\(p, opts\) : htmlParecerPE5\(p, opts\)/.test(tela) && /htmlConferencia\(p, opts\) : htmlParecer\(p, opts\)/.test(tela), 'parecer novo abre no formato novo; os já salvos continuam abrindo pelo código antigo');
   ok(/a partir de 30 minutos; pode passar de uma hora/.test(tela) && /consumo real desta geração fica registrado/.test(tela) && !/250 a 350 mil tokens' \}/.test(tela), 'o aviso do diálogo não promete mais "7 a 12 minutos" nem "250 a 350 mil tokens"');
   ok(/const nivelPensar = \['alto', 'medio', 'baixo'\]/.test(ia) && /usage: usoGemini\(uso\)/.test(ia) && /usage: usoOpenAI\(json\.usage\)/.test(ia) && /usoAnthropic\(uso\) : null/.test(ia), 'a chamada de IA aceita níveis de raciocínio e devolve o consumo real, nos três provedores');
@@ -407,7 +407,7 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
       'pesquisa-complementar-2': JSON.stringify({ jurisdicoes: [], jurisprudencia: [], atores: [novoAtor('Proteste', 'favorável', 'Sociedade civil e análise')], avisos: ['STJ: procurado e não localizado'] }),
     } });
     const pq = rod.p.pesquisa;
-    ok(etapas.filter(e => /^pesquisa-complementar/.test(e)).join() === 'pesquisa-complementar,pesquisa-complementar-2,pesquisa-complementar-3', 'faltando o mínimo, a pesquisa complementar roda de novo — até três vezes, e para aí');
+    ok(etapas.filter(e => /^pesquisa-complementar(-\d)?$/.test(e)).join() === 'pesquisa-complementar,pesquisa-complementar-2,pesquisa-complementar-3', 'faltando o mínimo, a pesquisa complementar roda de novo — até três vezes, e para aí');
     ok(pq.internacional.jurisdicoes.length === 7 && pq.internacional.jurisdicoes[6].id === 'W7' && pq.internacional.jurisdicoes[6].lugar === 'Estados Unidos' && pq.contexto.jurisprudencia.length === 4 && pq.contexto.jurisprudencia[3].processo === 'ADI 5.501', 'país e decisão que já estavam na pesquisa não entram de novo; os novos seguem a numeração');
     const nomes = pq.debate.atores.map(a => a.ator);
     ok(pq.debate.atores.length === 18 && nomes.filter(n => /Apple/.test(n)).length === 1 && nomes.includes('Brasscom') && nomes.includes('Proteste') && !nomes.includes('Sem fonte') && pq.debate.atores.every((a, i) => a.id === `Q${i + 1}`), 'atores novos entram uma vez só, com fonte e numeração seguida; o que já estava (Apple) e o sem fonte ficam de fora');
@@ -444,11 +444,11 @@ const item = (conf, re) => conf.itens.find(i => re.test(i.teste));
     // (M7) rodada complementar que FALHA não é "procurou e não achou"
     const etapas = [];
     const falha = await gerarReferencia({ onChamada: c => etapas.push(c.etapa), respostas: { 'pesquisa-complementar': 'isto não é JSON' } });
-    ok(!falha.p.erro && etapas.filter(e => /^pesquisa-complementar/.test(e)).join() === 'pesquisa-complementar,pesquisa-complementar-2', 'a 1ª rodada falha (resposta que não se lê): a 2ª roda assim mesmo — e, como procurou e não trouxe nada novo, a 3ª não');
+    ok(!falha.p.erro && etapas.filter(e => /^pesquisa-complementar(-\d)?$/.test(e)).join() === 'pesquisa-complementar,pesquisa-complementar-2', 'a 1ª rodada falha (resposta que não se lê): a 2ª roda assim mesmo — e, como procurou e não trouxe nada novo, a 3ª não');
     ok(/Esta é a 2ª tentativa/.test(falha.prompts['pesquisa-complementar-2']) && falha.p.pesquisa.internacional.avisos.some(a => /pesquisa-complementar\) não devolveu resultado utilizável/.test(a)), 'e a falha fica registrada nos avisos da pesquisa');
     const etapas3 = [];
     await gerarReferencia({ onChamada: c => etapas3.push(c.etapa), respostas: { 'pesquisa-complementar': 'x', 'pesquisa-complementar-2': 'y', 'pesquisa-complementar-3': 'z' } });
-    ok(etapas3.filter(e => /^pesquisa-complementar/.test(e)).length === 3, 'três rodadas que falham: para na terceira (o teto continua valendo)');
+    ok(etapas3.filter(e => /^pesquisa-complementar(-\d)?$/.test(e)).length === 3, 'três rodadas que falham: para na terceira (o teto continua valendo)');
   }
 
   console.log('\n== 10. varredura de 26/11/2026: os pequenos da NTA ==');

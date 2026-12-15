@@ -26,15 +26,16 @@ function ioDeReferencia({ respostas = {}, onChamada = null } = {}) {
   return {
     prompts,
     io: {
-      chamarModelo: async ({ prompt, etapa, web, pensar, buscas, ler: lerPaginas }) => {
+      chamarModelo: async ({ prompt, etapa, web, pensar, buscas, ler: lerPaginas, json }) => {
         prompts[etapa] = prompt;
-        if (onChamada) onChamada({ etapa, web, pensar, buscas, ler: lerPaginas, tamanho: prompt.length });
+        if (onChamada) onChamada({ etapa, web, pensar, buscas, ler: lerPaginas, json, tamanho: prompt.length });
         // Etapas criadas em 21 e 22/11/2026: a leitura dos documentos de apoio devolve os grupos dela, tirados da mesma
         // leitura gravada; as buscas do debate dos outros grupos voltam vazias (a junção fica igual à busca única);
         // a complementar não acrescenta nada; "Quem se posicionou e como" (redacao-1c) sai da mesma resposta gravada.
         const apoio = () => { const L = JSON.parse(ler(RESPOSTAS.leitura)); return JSON.stringify({ emendas: L.emendas || [], justificativa: L.justificativa || [], estimativas: L.estimativas || [], referencias: L.referencias || [], controversias: [], achados: [], ausencias: [] }); };
         // a redação vai em quatro chamadas; as respostas gravadas (duas metades) servem às duas partes de cada metade
-        const texto = etapa in respostas ? respostas[etapa] : /^redacao-(1[bc]|2b)$/.test(etapa) && etapa.slice(0, -1) in respostas ? respostas[etapa.slice(0, -1)] : etapa === 'revisao' ? '{"correcoes":[],"observacoes":[]}' : etapa === 'leitura-apoio' ? apoio() : /^pesquisa-debate-/.test(etapa) ? '{"atores":[],"controversias":[],"avisos":[]}' : /^pesquisa-complementar/.test(etapa) ? '{"jurisdicoes":[],"jurisprudencia":[],"avisos":["nada a acrescentar"]}' : etapa === 'pesquisa-pistas' ? PISTAS : ler(RESPOSTAS[etapa.replace(/^(redacao-1)[bc]$/, '$1').replace(/^(redacao-2)b$/, '$1')]);
+        // conserto de formato (15/12/2026): por padrão o simulador não conserta — a resposta continua ilegível
+        const texto = etapa in respostas ? respostas[etapa] : /-reparo$/.test(etapa) ? 'continua sem ser JSON' : /^redacao-(1[bc]|2b)$/.test(etapa) && etapa.slice(0, -1) in respostas ? respostas[etapa.slice(0, -1)] : etapa === 'revisao' ? '{"correcoes":[],"observacoes":[]}' : etapa === 'leitura-apoio' ? apoio() : /^pesquisa-debate-/.test(etapa) ? '{"atores":[],"controversias":[],"avisos":[]}' : /^pesquisa-complementar/.test(etapa) ? '{"jurisdicoes":[],"jurisprudencia":[],"avisos":["nada a acrescentar"]}' : etapa === 'pesquisa-pistas' ? PISTAS : ler(RESPOSTAS[etapa.replace(/^(redacao-1)[bc]$/, '$1').replace(/^(redacao-2)b$/, '$1')]);
         // o modelo de verdade às vezes embrulha o JSON em cerca de código: o pipeline tem de aguentar
         return { text: etapa === 'redacao-1' ? '```json\n' + texto + '\n```' : texto, truncated: false, usage: { entrada: Math.round(prompt.length / 4), saida: Math.round(texto.length / 4), raciocinio: 0, total: Math.round((prompt.length + texto.length) / 4) } };
       },

@@ -403,8 +403,8 @@ function htmlConferenciaPE5(p, { materia = '', logoDataUrl = null, css = '' } = 
   <h2 class="item-h">Roteiros de especialista usados na leitura</h2>
   ${tab(['Roteiro', 'Por que foi acionado'], (p.lentes || []).map(l => [esc(`${l.ordem}. ${l.rotulo}`), esc(l.motivo || '')]))}
   <h2 class="item-h">Tempo e consumo</h2>
-  <p>Duração total: <b>${c.minutos != null ? String(c.minutos).replace('.', ',') : '—'} minutos</b>. Consumo informado pelo provedor: <b>${mil(c.total)} tokens</b> (${mil(c.entrada)} de entrada, ${mil(c.saida)} de saída, ${mil(c.raciocinio)} de raciocínio).${c.total ? '' : ' O provedor não informou o consumo.'}</p>
-  ${tab(['Etapa', 'Internet', 'Tempo', 'Entrada', 'Saída', 'Raciocínio'], (p.chamadas || []).map(x => [esc(etapas[x.nome] || x.nome), x.web ? 'sim' : 'não', `${Math.round((x.ms || 0) / 1000)} s`, mil(x.tokens?.entrada), mil(x.tokens?.saida), mil(x.tokens?.raciocinio)]))}
+  <p>Duração total: <b>${c.minutos != null ? String(c.minutos).replace('.', ',') : '—'} minutos</b>. Consumo informado pelo provedor: <b>${mil(c.total)} tokens</b> (${mil(c.entrada)} de entrada, ${mil(c.saida)} de saída, ${mil(c.raciocinio)} de raciocínio).${c.total ? '' : ' O provedor não informou o consumo.'}${(c.retomadas || []).length ? ` A geração foi <b>retomada</b> depois de uma interrupção: ${c.anteriores || 0} chamada(s) são da tentativa anterior (marcadas na tabela) e entram no consumo; a duração é só a da retomada.` : ''}</p>
+  ${tab(['Etapa', 'Internet', 'Tempo', 'Entrada', 'Saída', 'Raciocínio'], (p.chamadas || []).map(x => [esc((etapas[x.nome] || (/-reparo$/.test(x.nome || '') ? `${etapas[x.nome.replace(/-reparo$/, '')] || x.nome.replace(/-reparo$/, '')} — conserto do formato` : x.nome)) + (x.anterior ? ' (tentativa anterior)' : '')), x.web ? 'sim' : 'não', `${Math.round((x.ms || 0) / 1000)} s`, mil(x.tokens?.entrada), mil(x.tokens?.saida), mil(x.tokens?.raciocinio)]))}
   <div class="ft">Documento produzido pela Assessoria Técnica da Liderança do Podemos na Câmara dos Deputados</div>
 </body></html>`);
 }
