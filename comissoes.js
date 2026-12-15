@@ -198,6 +198,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   renderPainel();
   // Auto-sync silencioso se o cache de comissões mistas estiver velho (>12h).
   if (mistasDesatualizadas()) sincronizarMistasUI({ silencioso: true });
+  // A bancada acompanha a API da Câmara a cada abertura do módulo (15/12/2026): o Marreca Filho entrou em exercício e
+  // o Paulo Soares foi para a suplência, mas o cadastro só mudava com o clique em "Importar da Câmara", que ninguém
+  // deu, e o registro de pedidos não oferecia o Marreca. Remoção manual de quem está na API é respeitada (ver abaixo).
+  importarDeputadosDaCamara(null, { auto: true }).then(ok => { if (ok) renderPainel(); });
 });
 
 function registrarEventos() {
@@ -372,6 +376,8 @@ async function carregarDados() {
       fbGet('/comissoes-temporarias'),
       fbGet('/pedidos-vagas'),
     ]);
+    // à parte: falhar aqui não pode impedir o módulo de carregar
+    state.deputadosRemovidos = (await fbGet('/deputados-removidos').catch(() => null)) || {};
     state.deputados        = deps    || {};
     state.membros          = membros || {};
     state.config           = config  || {};
@@ -1548,7 +1554,13 @@ function renderModalDeputadoLista() {
 
   lista.querySelectorAll('.btn-rem-dep').forEach(btn => {
     btn.addEventListener('click', async () => {
-      await removerDeputadoDB(btn.dataset.id);
+      const id = btn.dataset.id, dep = state.deputados[id] || {};
+      // Deputado da API removido à mão: a atualização automática não o traz de volta (só "Importar da Câmara").
+      if (id.startsWith('cam_')) {
+        const reg = { nome: dep.nome || '', em: new Date().toISOString() };
+        try { await fbPut(`/deputados-removidos/${id}`, reg); (state.deputadosRemovidos ||= {})[id] = reg; } catch (_) {}
+      }
+      await removerDeputadoDB(id);
       renderModalDeputadoLista();
       renderSidebar();
       renderPainel();
@@ -1604,10 +1616,29 @@ function depsForaDeExercicio(deputados, idsApi, membros, excecoes = DEPS_SEMPRE_
   return { remover, emComissao };
 }
 
-async function importarDeputadosDaCamara(btnEl) {
-  const btn = btnEl || document.getElementById('btn-importar-camara');
+/** Nome para comparar o deputado da API com o incluído à mão ("Marreca Filho" = "marreca filho"). */
+const chaveNomeDep = n => String(n || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/**
+ * O que fazer com um deputado da API que NÃO está no cadastro: 'incluir'; 'removido' (a equipe o tirou à mão e a
+ * atualização é a automática); 'manual' (já está, incluído à mão com o mesmo nome e UF — incluir de novo duplicaria).
+ */
+function destinoDepNovo(dep, id, { cadastro = {}, removidos = {}, auto = false } = {}) {
+  if (auto && removidos[id]) return 'removido';
+  const k = chaveNomeDep(dep.nome);
+  if (Object.entries(cadastro).some(([cid, c]) => !cid.startsWith('cam_') && c && chaveNomeDep(c.nome) === k && (!c.uf || !dep.uf || c.uf === dep.uf))) return 'manual';
+  return 'incluir';
+}
+
+/**
+ * Atualiza o cadastro pela API da Câmara. Pelo botão "Importar da Câmara" (ou "↻ Atualizar"), como sempre foi; com
+ * `auto` (ao abrir o módulo), sem botão e em silêncio — só avisa quando algo mudou — e sem trazer de volta quem a
+ * equipe removeu à mão. O clique no botão traz, e a marca de removido sai.
+ */
+async function importarDeputadosDaCamara(btnEl, { auto = false } = {}) {
+  const btn = auto ? null : (btnEl || document.getElementById('btn-importar-camara'));
   const textoOriginal = btn ? btn.innerHTML : '';
   if (btn) { btn.disabled = true; btn.textContent = 'Atualizando...'; }
+  const novosNomes = [], removidosNomes = [];
 
   try {
     let url = 'https://dadosabertos.camara.leg.br/api/v2/deputados?siglaPartido=PODE&itens=100&ordem=ASC&ordenarPor=nome';
@@ -1626,8 +1657,11 @@ async function importarDeputadosDaCamara(btnEl) {
         const exist = state.deputados[id];
 
         if (!exist) {
+          const destino = destinoDepNovo(dep, id, { cadastro: state.deputados, removidos: state.deputadosRemovidos || {}, auto });
+          if (destino !== 'incluir') { inalterados++; continue; }
           await salvarDeputado(id, dep);
-          importados++;
+          importados++; novosNomes.push(dep.nome);
+          if ((state.deputadosRemovidos || {})[id]) { try { await fbDelete(`/deputados-removidos/${id}`); delete state.deputadosRemovidos[id]; } catch (_) {} }
         } else if (exist.nome !== dep.nome || exist.uf !== dep.uf || exist.idCamara !== dep.idCamara) {
           await salvarDeputado(id, dep);
           atualizados++;
@@ -1643,7 +1677,7 @@ async function importarDeputadosDaCamara(btnEl) {
     // Quem saiu da bancada em exercício sai do cadastro (ex.: os não reeleitos,
     // na posse da nova legislatura) — antes a atualização só acrescentava.
     const fora = depsForaDeExercicio(state.deputados, idsApi, state.membros);
-    for (const id of fora.remover) await removerDeputadoDB(id);
+    for (const id of fora.remover) { removidosNomes.push((state.deputados[id] || {}).nome || id); await removerDeputadoDB(id); }
 
     const partes = [];
     if (importados)  partes.push(`${importados} novo${importados > 1 ? 's' : ''}`);
@@ -1651,6 +1685,19 @@ async function importarDeputadosDaCamara(btnEl) {
     if (fora.remover.length) partes.push(`${fora.remover.length} fora de exercício removido${fora.remover.length > 1 ? 's' : ''}`);
     if (inalterados) partes.push(`${inalterados} sem mudança`);
     const nomes = ids => ids.map(id => (state.deputados[id] || {}).nome || id).join(', ');
+    if (auto) {
+      // em silêncio quando nada mudou; senão, diz quem entrou e quem saiu
+      const ditos = [novosNomes.length ? `entrou ${novosNomes.join(', ')}` : '', removidosNomes.length ? `saiu ${removidosNomes.join(', ')} (fora de exercício)` : '',
+        atualizados ? `${atualizados} com nome ou UF atualizado` : ''].filter(Boolean);
+      if (ditos.length || fora.emComissao.length) {
+        mostrarToast(`Bancada atualizada pela Câmara: ${ditos.join('; ') || 'sem mudança no cadastro'}.`
+          + (fora.emComissao.length ? ` Fora de exercício, mas ainda em comissão (retire da comissão para sair do cadastro): ${nomes(fora.emComissao)}.` : ''),
+          fora.emComissao.length ? 'erro' : 'ok', fora.emComissao.length ? 12000 : 6000);
+      }
+      renderModalDeputadoLista();
+      renderSidebar();
+      return importados + atualizados + fora.remover.length > 0;
+    }
     mostrarToast(`Atualização concluída: ${partes.join(', ') || 'nada a fazer'}.`
       + (fora.emComissao.length ? ` Fora de exercício, mas ainda em comissão (retire da comissão para sair do cadastro): ${nomes(fora.emComissao)}.` : ''),
       fora.emComissao.length ? 'erro' : 'ok', fora.emComissao.length ? 12000 : 3000);
@@ -1659,7 +1706,8 @@ async function importarDeputadosDaCamara(btnEl) {
     renderSidebar();
     return true;
   } catch (e) {
-    mostrarToast('Falha ao atualizar deputados: ' + e.message, 'erro');
+    if (auto) console.warn('Atualização automática da bancada falhou:', e.message);
+    else mostrarToast('Falha ao atualizar deputados: ' + e.message, 'erro');
     return false;
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = textoOriginal; }
