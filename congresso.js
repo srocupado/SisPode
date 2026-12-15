@@ -722,7 +722,7 @@ async function gerarTodosResumos() {
   const plnsSessao = app.sessaoAtiva ? (app.sessaoAtiva.plns || []) : [];
   const plnsPend = plnsSessao.filter(p => !p.analise && p.parecerUrl);
   const semParecer = plnsSessao.filter(p => !p.analise && !p.parecerUrl).length;
-  const avisoSemParecer = semParecer ? ` · ${semParecer} PLN/MPV sem parecer localizado (análise à mão)` : '';
+  const avisoSemParecer = semParecer ? ` · ${semParecer} ${rotuloItensCN(plnsSessao)} sem parecer localizado (análise à mão)` : '';
   const pendentes = [...vetosPend.map(v => ({ veto: v })), ...plnsPend.map(p => ({ pln: p }))];
   if (!pendentes.length) {
     mostrarToast((app.sessaoAtiva ? 'Nada a resumir: os vetos e os PLNs/MPVs da pauta já têm resumo ou análise' : 'Todos os vetos já estão resumidos') + avisoSemParecer + '.',
@@ -864,7 +864,7 @@ function blocoPerfilPadrao() {
 const _cnPlano = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/([a-z])-\s+([a-z])/g, '$1$2').replace(/[^a-z0-9]+/g, ' ');
 const _CN_TITULO_OU_LIGACAO = /^(deputad[oa]s?|dep|senador[a]?|sen|delegad[oa]|sargento|coronel|capit[aã]o|cabo|general|tenente|major|pastor[a]?|padre|professor[a]?|prof|dr[a]?|doutor[a]?|policial|bispo|de|da|do|dos|das|e)$/i;
-const _CN_SIGLAS_SISTEMA = /^(PLN|PLP|PLV|PEC|PDL|MPV|VET|CMO|LOA|LDO|PPA|RICD|LRF|PRLP|PRLE)$/;
+const _CN_SIGLAS_SISTEMA = /^(PLN|PRN|PLP|PLV|PEC|PDL|MPV|VET|CMO|LOA|LDO|PPA|RICD|LRF|PRLP|PRLE)$/;
 const _CN_ESCALA = { mil: 1e3, milhao: 1e6, milhoes: 1e6, bilhao: 1e9, bilhoes: 1e9, trilhao: 1e12, trilhoes: 1e12 };
 
 /** Valores monetários da fonte (em reais): "13.186.131,00", "R$ 185,5 bilhões", "1.234.567". */
@@ -926,7 +926,7 @@ function conferirTextoCN(texto, fonte, minFonte = 80) {
     if (nomes.length && !nomes.some(p => F.includes(' ' + _cnPlano(p).trim() + ' '))) add(m[0].trim());
   }
   // 3) proposição citada
-  for (const m of t.matchAll(/\b(PLN|PLP|PLV|PEC|PDL|MPV|PL)\s*(?:n[º°o.]*\s*)?(\d[\d.]*\d|\d)\s*(?:\/|,?\s*de\s+)(\d{2,4})\b/g)) {
+  for (const m of t.matchAll(/\b(PLN|PRN|PLP|PLV|PEC|PDL|MPV|PL)\s*(?:n[º°o.]*\s*)?(\d[\d.]*\d|\d)\s*(?:\/|,?\s*de\s+)(\d{2,4})\b/g)) {
     const num = m[2].replace(/\./g, '');
     if (!new RegExp(`(?<!\\d)${num.split('').join('\\.?')}(?!\\d)`).test(fonte)) add(`${m[1]} ${m[2]}/${m[3]}`);
   }
@@ -1368,8 +1368,8 @@ function renderLista() {
   if (app.sessaoAtiva) {
     const nPln = (app.sessaoAtiva.plns || []).length;
     stats.innerHTML = termo
-      ? `<strong>${filtrados.length + plnsVisiveis.length}</strong> item(ns) para “${escapeHtml(termo)}” · pauta com ${app.vetos.length} veto(s) + ${nPln} PLN/MPV`
-      : `Pauta: <strong>${app.vetos.length}</strong> veto(s) + <strong>${nPln}</strong> PLN/MPV`;
+      ? `<strong>${filtrados.length + plnsVisiveis.length}</strong> item(ns) para “${escapeHtml(termo)}” · pauta com ${app.vetos.length} veto(s) + ${nPln} ${rotuloItensCN(app.sessaoAtiva.plns)}`
+      : `Pauta: <strong>${app.vetos.length}</strong> veto(s) + <strong>${nPln}</strong> ${rotuloItensCN(app.sessaoAtiva.plns)}`;
   } else {
     const totDisp = app.vetos.reduce((s, v) => s + (v.qtdNum || 0), 0);
     const comResumo = app.vetos.filter(v => v.dispositivos.some(d => d.resumo)).length;
@@ -2339,7 +2339,30 @@ function labelAgenda(corpo) {
   return (m ? m[1] : corpo).replace(/\s+/g, ' ').trim().slice(0, 160);
 }
 
-// Extrai os itens deliberativos (vetos + PLNs + MPVs) da página da pauta.
+/**
+ * PRN (Projeto de Resolução do Congresso Nacional): o corpo da pauta não traz rótulo antes de "Discussão" — o que
+ * ele faz vem depois de "que": "…nº 1, de 2024, do Senador Eduardo Gomes e outros, que cria a Comissão Mista
+ * Permanente…" (pauta 609730, 17/12/2026). Devolve { titulo, autor }.
+ */
+function labelPrn(corpo) {
+  const m = String(corpo || '').replace(/\s+/g, ' ').match(/Projeto de Resolu[çc][ãa]o do Congresso Nacional n[ºo°.]*\s*\d+,?\s*de\s*\d{4},\s*(.*?),?\s+que\s+(.+)$/i);
+  if (!m) return { titulo: '', autor: '' };
+  const autor = m[1].replace(/^d[oa](?:\(a\))?\s*/i, '').replace(/^[\s,]+|[\s,]+$/g, '').trim();
+  let t = m[2].replace(/\s*[×]\s.*$/, '').trim();
+  const ponto = t.search(/\.(\s|$)/); if (ponto > 0) t = t.slice(0, ponto);
+  t = _detalheCurto(t.replace(/[,;]?\s*e d[áa] outras provid[êe]ncias$/i, ''), 160);
+  return { titulo: t ? t.charAt(0).toUpperCase() + t.slice(1) : '', autor };
+}
+/** Sigla do item pelo título da pauta ("PROJETO DE LEI DO CONGRESSO NACIONAL Nº 2, DE 2026" → PLN); '' se não for PLN/MPV/PRN. */
+function siglaDoTituloCN(t) {
+  if (/MEDIDA PROVIS/i.test(t)) return 'MPV';
+  if (/PROJETO DE LEI DO CONGRESSO NACIONAL/i.test(t)) return 'PLN';
+  if (/PROJETO DE RESOLU[ÇC][ÃA]O DO CONGRESSO NACIONAL/i.test(t)) return 'PRN';
+  return '';
+}
+
+// Extrai os itens deliberativos (vetos + PLNs + MPVs + PRNs) da página da pauta. Os PRNs vão na mesma lista dos
+// PLNs (`plns`, tipo "prn"): são matérias com página no Congresso e análise por IA, como eles — com prompt próprio.
 function parsePautaHtml(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const titulo = (doc.querySelector('h1')?.textContent || doc.title || 'Sessão Conjunta').replace(/\s+/g, ' ').trim();
@@ -2356,11 +2379,12 @@ function parsePautaHtml(html) {
       const key = `v${num}-${ano}`; if (vistos.has(key)) return; vistos.add(key);
       vetos.push({ numero: `${num}/${ano}`, num, ano, tipo: /TOTAL/i.test(t) ? 'Total' : 'Parcial',
         detalheUrl: urlDetalheVeto(g.querySelector('a[href*="veto/detalhe"]')?.href || ''), assunto: '' });
-    } else if (/PROJETO DE LEI DO CONGRESSO NACIONAL/i.test(t) || /MEDIDA PROVIS/i.test(t)) {
-      const sigla = /MEDIDA PROVIS/i.test(t) ? 'MPV' : 'PLN';
+    } else if (siglaDoTituloCN(t)) {
+      const sigla = siglaDoTituloCN(t);
       const key = `${sigla.toLowerCase()}-${num}-${ano}`; if (vistos.has(key)) return; vistos.add(key);
+      const prn = sigla === 'PRN' ? labelPrn(corpo) : null;
       plns.push({ tipo: sigla.toLowerCase(), sigla, numero: `${num}/${ano}`, num, ano, key,
-        titulo: labelAgenda(corpo), materiaUrl: g.querySelector('a[href*="/materia/"]')?.href || '' });
+        titulo: prn ? prn.titulo : labelAgenda(corpo), materiaUrl: g.querySelector('a[href*="/materia/"]')?.href || '' });
     }
   });
   return { titulo, data, vetos, plns, cabecalho: itensDoCabecalho(doc.body.textContent, +(data.slice(-4)) || null) };
@@ -2381,20 +2405,26 @@ function itensDoCabecalho(texto, anoSessao) {
   const t = String(texto || '').replace(/\s+/g, ' ');
   const m = t.match(/Destinad[ao]\s+[àa]\s+delibera[çc][ãa]o\s+(.*?)(?:\s×|\sSess[õo]es do Congresso|\.\s|$)/i);
   if (!m) return out;
-  const pend = { veto: [], pln: [], mpv: [] };
+  const pend = { veto: [], pln: [], mpv: [], prn: [] };
   const vistos = new Set();
   const pôr = (tipo, num, ano, deduzido) => {
     const k = `${tipo}-${num}-${ano}`;
     if (vistos.has(k)) return;
     vistos.add(k);
     if (tipo === 'veto') out.vetos.push({ num, ano });
-    else out.plns.push({ sigla: tipo === 'mpv' ? 'MPV' : 'PLN', num, ano });
+    else out.plns.push({ sigla: tipo.toUpperCase(), num, ano });
     if (deduzido) out.deduzidos.push(`${tipo === 'veto' ? 'VET' : tipo.toUpperCase()} ${num}/${ano}`);
   };
+  let tipoAnterior = null;
   for (let trecho of m[1].split(';')) {
     trecho = trecho.replace(/\([^)]*\)/g, ' ');   // "(dispositivos 1 a 3, 5 a 53 …)"
-    const tipo = /\bVetos?\b/i.test(trecho) ? 'veto' : /Projetos? de Lei do Congresso Nacional/i.test(trecho) ? 'pln'
-      : /Medidas? Provis[óo]rias?/i.test(trecho) ? 'mpv' : null;
+    // por extenso ou abreviado: "dos PLNs nºs 2 (PLDO 2027), 5 … de 2026; e dos PRNs nºs 1 de 2024 e 1 de 2026" (pauta 609730)
+    let tipo = /\bVetos?\b/i.test(trecho) ? 'veto' : /Projetos? de Lei do Congresso Nacional|\bPLNs?\b/i.test(trecho) ? 'pln'
+      : /Medidas? Provis[óo]rias?|\bMPVs?\b/i.test(trecho) ? 'mpv'
+      : /Projetos? de Resolu[çc][ãa]o do Congresso Nacional|\bPRNs?\b/i.test(trecho) ? 'prn' : null;
+    // trecho que só continua a lista anterior: "dos Vetos nºs 14 de 2023 …; 18, 24 … e 39 de 2024; 13 … de 2025; e 1 … de 2026;"
+    if (!tipo && /^\s*(?:e\s+)?\d/.test(trecho)) tipo = tipoAnterior;
+    tipoAnterior = tipo;
     if (!tipo) continue;   // "eleição de membro do Conselho de Comunicação Social" etc.
     const re = /\bde\s+(\d{4})\b|(\d+)(?:\s+a\s+(\d+))?/g;
     let x;
@@ -2449,7 +2479,9 @@ async function parseMateria(url) {
   const doc = new DOMParser().parseFromString(await fetchHtml(url), 'text/html');
   const meta = n => (doc.querySelector(`meta[name="${n}"]`)?.getAttribute('content') || '').replace(/\s+/g, ' ').trim();
   const par = acharParecer(doc);
-  return { ementa: meta('sf_ementa'), autor: meta('sf_autor') || meta('sf_autor_resumido'), apelido: meta('sf_apelido'), parecerUrl: par.url, parecerRotulo: par.rotulo };
+  // PRN de autoria coletiva traz em sf_autor os 117 nomes (PRN 1/2024): aí vale o resumido ("Senador Eduardo Gomes e outros")
+  const autorCompleto = meta('sf_autor'), autorResumido = meta('sf_autor_resumido');
+  return { ementa: meta('sf_ementa'), autor: (autorCompleto.length > 200 && autorResumido) ? autorResumido : (autorCompleto || autorResumido), apelido: meta('sf_apelido'), parecerUrl: par.url, parecerRotulo: par.rotulo };
 }
 // Escolhe, entre os documentos da matéria, o de maior conteúdo de MÉRITO para
 // a IA analisar. Casa pelo rótulo do PRÓPRIO link (limpo: "Relatório
@@ -2472,7 +2504,7 @@ function acharParecer(doc) {
     t => /\bparecer\b|\bpar \d+\/\d{4}\b/.test(t),   // "PAR 63/2026 - Relatório Geral": o parecer da comissão
     t => /relat[óo]rio/.test(t),
     t => /nota informativa|nota t[ée]cnica/.test(t),
-    t => /projeto de lei|^pln\b|texto inicial|avulso/.test(t),
+    t => /projeto de lei|projeto de resolu|^pln\b|^prn\b|texto inicial|avulso/.test(t),
   ];
   for (const ok of criterios) {
     const alvo = links.find(a => !proibido(a) && ok(txt(a)));
@@ -2492,6 +2524,15 @@ function naturezaDocPln(rotulo) {
   if (/nota (informativa|t[ée]cnica)/.test(t)) return 'O documento é NOTA TÉCNICA/INFORMATIVA de consultoria, não parecer: não atribua posição a relator(a) nem à CMO.';
   if (/projeto|texto inicial|avulso|^pln\b/.test(t)) return 'O documento é o TEXTO DO PROJETO (não há parecer anexado): descreva o que o projeto propõe, sem atribuir posição a relator(a) nem à CMO.';
   return 'Não afirme que a CMO ou o Plenário aprovou algo que o documento não declare; o que for do(a) relator(a), atribua a ele(a).';
+}
+/** O mesmo, para o PRN: projeto de resolução não passa pela CMO. */
+function naturezaDocPrn(rotulo) {
+  const t = String(rotulo || '').toLowerCase();
+  if (/parecer de plen[áa]rio/.test(t)) return 'O documento é PARECER DE PLENÁRIO, proferido pelo(a) relator(a) em Plenário: escreva "o(a) relator(a), em Plenário, …" — nunca "o Congresso aprovou" nem "a comissão aprovou".';
+  if (/\bparecer\b/.test(t)) return 'O documento é um PARECER. Diga que uma comissão o aprovou SOMENTE se o próprio documento declarar a aprovação; caso contrário, atribua a conclusão ao(à) relator(a).';
+  if (/relat[óo]rio/.test(t)) return 'O documento é o RELATÓRIO do(a) relator(a), ainda não votado: trate o que ele muda como PROPOSTA do(a) relator(a) ("o relator propõe") — nunca como decisão de comissão ou do Plenário.';
+  if (/projeto|texto inicial|avulso|^prn\b/.test(t)) return 'O documento é o TEXTO DO PROJETO (não há parecer anexado): descreva o que o projeto propõe, sem atribuir posição a relator(a) nem a comissão.';
+  return 'Não afirme que uma comissão ou o Plenário aprovou algo que o documento não declare; o que for do(a) relator(a), atribua a ele(a).';
 }
 
 async function importarPauta(url) {
@@ -2576,7 +2617,7 @@ async function importarPauta(url) {
     document.getElementById('modal-importar').style.display = 'none';
     await abrirPauta(pauta.id);
     const semMateria = plns.filter(q => !q.materiaUrl).map(q => `${q.sigla} ${q.numero}`);
-    mostrarToast(`✓ Pauta importada: ${p.vetos.length} veto(s) + ${p.plns.length} PLN/MPV`
+    mostrarToast(`✓ Pauta importada: ${p.vetos.length} veto(s) + ${p.plns.length} ${rotuloItensCN(p.plns)}`
       + (doCabecalho ? ` — ${doCabecalho} lido(s) do cabeçalho da sessão (a página ainda não lista as matérias uma a uma; importe de novo quando listar)` : '')
       + (cab.deduzidos.length ? ` · ano deduzido: ${cab.deduzidos.join(', ')}` : '')
       + (semMateria.length ? ` · sem a página da matéria: ${semMateria.join(', ')}` : '') + '.',
@@ -2666,8 +2707,10 @@ function recortarPaginasPln(paginas = []) {
 function erroDeTamanhoIA(e) {
   return /\bpages?\b|p[áa]ginas?|too (?:large|long|many)|exceed|maximum|context (?:window|length)|\btokens?\b|payload|request size|\b413\b/i.test(String(e?.message || e || ''));
 }
+/** O prompt do item: o do PRN (matéria interna do Congresso) ou o do PLN/MPV (orçamento). */
+function promptItemCN(pln) { return pln && pln.sigla === 'PRN' ? promptPRN(pln) : promptPLN(pln); }
 function promptPLNemTexto(pln, rec) {
-  return `${promptPLN(pln)}
+  return `${promptItemCN(pln)}
 
 ATENÇÃO — O DOCUMENTO NÃO VAI ANEXO. Ele tem ${rec.total} páginas e não pode ser enviado como arquivo. Abaixo está o TEXTO das páginas ${rec.faixas}: a abertura (relatório e voto), as complementações de voto e a decisão da comissão, quando existem. O texto normativo e os anexos NÃO foram enviados: não descreva o conteúdo deles além do que o relatório, o voto e as complementações dizem, e não afirme que algo "não consta do documento" por não estar nestas páginas.
 
@@ -2698,7 +2741,7 @@ async function resumirPLN(pln, { silencioso = false } = {}) {
     let texto;
     if (motivo) texto = await emTexto(motivo);
     else {
-      try { texto = await chamarIApdf({ ...app.config, prompt: promptPLN(pln), pdfBuffers: [buf] }); }
+      try { texto = await chamarIApdf({ ...app.config, prompt: promptItemCN(pln), pdfBuffers: [buf] }); }
       catch (e) {
         // o provedor recusou o arquivo pelo tamanho (o limite dele mudou, ou as páginas não cabem na janela do modelo)
         if (isAbort(e) || !erroDeTamanhoIA(e) || textoPdf.length < 300) throw e;
@@ -2750,6 +2793,22 @@ ${naturezaDocPln(pln.parecerRotulo)}
 Responda apenas com o texto do resumo, sem rótulos.`;
 }
 
+/**
+ * PRN: projeto de resolução do Congresso — cria ou mantém comissão mista, altera o Regimento Comum ou outra resolução.
+ * Não é orçamento: o prompt do PLN (créditos, ações, fonte de recursos) faria a IA procurar o que não existe.
+ */
+function promptPRN(pln) {
+  const apel = (pln.apelido || '').replace(/\s+/g, ' ').trim();
+  return `Você é assessor(a) técnico(a) legislativo(a) da Liderança do Podemos no Congresso Nacional.
+
+Analise o documento anexo (${pln.parecerRotulo ? `"${pln.parecerRotulo}"` : 'Parecer/Relatório do relator'}) referente ao PRN nº ${pln.numero} — Projeto de Resolução do Congresso Nacional (matéria interna do Congresso: comissões mistas, Regimento Comum, funcionamento das sessões conjuntas; não é matéria orçamentária).
+Ementa: ${pln.ementa || '(não disponível)'}${pln.autor ? `\nAutoria: ${pln.autor}` : ''}${apel ? `\nApelido/tema da matéria: ${apel}` : ''}
+${blocoPerfilPadrao()}
+Escreva um RESUMO TÉCNICO CURTO (1 a 2 parágrafos corridos, sem listas) explicando, com base no documento: o que o projeto cria, mantém ou altera (a comissão, o dispositivo do Regimento Comum ou a resolução alterada); quando trata de comissão, a composição (quantos senadores e deputados, titulares e suplentes), as competências e o prazo de funcionamento; se prevê estrutura, cargos ou custo, e quem os suporta; o que o(a) relator(a) mudou, se o documento for parecer ou relatório; e o principal ponto de atenção. Se o documento não trouxer algum desses pontos, não o mencione. Não recomende voto, não opine e não invente nada além do documento. ${REGRA_FONTE_CN}
+${naturezaDocPrn(pln.parecerRotulo)}
+Responda apenas com o texto do resumo, sem rótulos.`;
+}
+
 async function chamarIApdf({ provedor, apiKey, modelo, prompt, pdfBuffers, maxSaida = 4000 }) {
   const b64 = (pdfBuffers || []).map(arrayBufferToBase64);
   if (provedor === 'gemini') {
@@ -2785,7 +2844,15 @@ function arrayBufferToBase64(buf) {
   return btoa(bin);
 }
 
-// ---------- Render dos cards de PLN/MPV ----------
+// ---------- Render dos cards de PLN/MPV/PRN ----------
+/** "PLN/MPV", ou "PLN/MPV/PRN" quando a lista tem projeto de resolução (contadores e avisos). */
+function rotuloItensCN(plns) { return (plns || []).some(p => p && p.sigla === 'PRN') ? 'PLN/MPV/PRN' : 'PLN/MPV'; }
+/** Título da seção (tela, PDF e Word) conforme o que a pauta tem. */
+function tituloSecaoPlns(plns) {
+  const l = plns || [], prn = l.some(p => p && p.sigla === 'PRN'), outros = l.some(p => p && p.sigla !== 'PRN');
+  if (!prn) return 'Projetos de Lei (PLNs) e MPVs de crédito';
+  return outros ? 'Projetos de Lei (PLNs), MPVs de crédito e Projetos de Resolução (PRNs)' : 'Projetos de Resolução (PRNs)';
+}
 function plnCasaBusca(p, termo) {
   if (!termo) return true;
   const t = termo.trim();
@@ -2803,8 +2870,8 @@ function renderPlnsSecao(termo) {
   // Caixa que marca/desmarca de uma vez os PLNs/MPVs da pauta (os visíveis, com busca ativa) para exportar.
   const marcados = plns.filter(p => app.selecionados.has(p.key)).length;
   const caixa = `<label class="cn-pln-sel-todos" title="Marcar ou desmarcar, para exportar, todos os PLNs/MPVs${termo ? ' visíveis' : ' da pauta'}">`
-    + `<input type="checkbox" id="cn-sel-plns" data-parcial="${marcados > 0 && marcados < plns.length ? '1' : ''}"${marcados === plns.length ? ' checked' : ''}> Selecionar todos os PLNs${termo ? ' visíveis' : ''}</label>`;
-  return `<div class="cn-pln-secao"><div class="cn-pln-secao-tit">Projetos de Lei (PLNs) e MPVs de crédito${caixa}</div>${plns.map(p => renderPlnCard(p, termo)).join('')}</div>`;
+    + `<input type="checkbox" id="cn-sel-plns" data-parcial="${marcados > 0 && marcados < plns.length ? '1' : ''}"${marcados === plns.length ? ' checked' : ''}> Selecionar todos os ${plns.some(p => p.sigla === 'PRN') ? (plns.every(p => p.sigla === 'PRN') ? 'PRNs' : 'PLNs e PRNs') : 'PLNs'}${termo ? ' visíveis' : ''}</label>`;
+  return `<div class="cn-pln-secao"><div class="cn-pln-secao-tit">${tituloSecaoPlns(plns)}${caixa}</div>${plns.map(p => renderPlnCard(p, termo)).join('')}</div>`;
 }
 /** Liga a caixa "Selecionar todos os PLNs" (estado parcial quando só parte está marcada). */
 function wireSelecaoPlns() {
@@ -2831,7 +2898,7 @@ function renderPlnCard(p, termo) {
   return `<div class="cn-veto cn-veto--ambar" data-key="${p.key}">
     <div class="cn-veto-head" style="cursor:default">
       <label class="cn-veto-check" title="Selecionar para exportar"><input type="checkbox" data-sel="${p.key}" ${app.selecionados.has(p.key) ? 'checked' : ''}></label>
-      <div class="cn-veto-num">${p.sigla} ${marca(p.numero, termo)}<small>${p.tipo === 'mpv' ? 'MPV de crédito' : 'PLN'}</small></div>
+      <div class="cn-veto-num">${p.sigla} ${marca(p.numero, termo)}<small>${p.tipo === 'mpv' ? 'MPV de crédito' : p.tipo === 'prn' ? 'Projeto de Resolução' : 'PLN'}</small></div>
       <div class="cn-veto-meta">
         <div class="cn-veto-assunto">${marca(p.titulo || '', termo)}</div>
         <div class="cn-veto-materia">${marca(p.autor || '', termo)}</div>
@@ -3167,6 +3234,7 @@ function tituloVetoApelido(v) {
 
 /** O que o PLN/MPV faz, sem o valor: "crédito suplementar", "altera a LOA 2026"; '' quando o apelido já diz. */
 function tipoPlnApelido(p, apelido) {
+  if (p && p.sigla === 'PRN') return '';   // projeto de resolução: o tema vem do apelido ou da ementa
   const e = String(p.ementa || '').replace(/\s+/g, ' ');
   const c = e.match(/cr[ée]ditos?\s+(suplementar|especial|extraordin[áa]rio)/i);
   if (c) return 'crédito ' + c[1].toLowerCase();
@@ -3183,7 +3251,8 @@ function montarMensagemApelidos(vetos, plns) {
     linhas.push(`▪️ *${tituloVetoApelido(v)}*${ap && ap !== '(sem assunto)' ? ` (${ap})` : ''}`);
   }
   for (const p of plns) {
-    const ap = String(p.apelido || p.titulo || '').replace(/\s+/g, ' ').trim();
+    // PRN não tem apelido curado no site do Congresso: vale a ementa (sem o "e dá outras providências")
+    const ap = String(p.apelido || (p.sigla === 'PRN' ? (p.ementa || p.titulo) : p.titulo) || '').replace(/\s+/g, ' ').replace(/[,;]?\s*e d[áa] outras provid[êe]ncias\.?$/i, '').replace(/\.$/, '').trim();
     const tipo = tipoPlnApelido(p, ap);
     linhas.push(`▪️ *${p.sigla} ${p.numero}*${tipo ? ` – ${tipo}` : ''}${ap ? ` (${ap})` : ''}`);
   }
@@ -3379,7 +3448,7 @@ function _htmlImpressaoPauta(vetos, plns) {
   const esc = escapeHtml;
   const bm = chave => 'i_' + String(chave).replace(/[^\w]/g, '_');
   const logo = chrome.runtime.getURL('icons/podemos-logo.png');
-  const meta = `${app.sessaoAtiva ? 'Sessão: ' + esc(app.sessaoAtiva.nome) + ' · ' : ''}${new Date().toLocaleDateString('pt-BR')} · ${vetos.length} veto(s)${plns.length ? ' · ' + plns.length + ' PLN/MPV' : ''}`;
+  const meta = `${app.sessaoAtiva ? 'Sessão: ' + esc(app.sessaoAtiva.nome) + ' · ' : ''}${new Date().toLocaleDateString('pt-BR')} · ${vetos.length} veto(s)${plns.length ? ' · ' + plns.length + ' ' + rotuloItensCN(plns) : ''}`;
 
   const ixItem = (anchor, rotulo, cls) => `<li><a class="${cls}" href="#${anchor}"><span class="t">${rotulo}</span><span class="ld"></span></a></li>`;
   const clsVeto = v => v.cor === 'verde' ? 'ix-verde' : (v.cor === 'azul' ? 'ix-azul' : 'ix-veto');
@@ -3415,7 +3484,7 @@ function _htmlImpressaoPauta(vetos, plns) {
   }).join('');
 
   const plnsHtml = plns.length ? `
-    <h2 class="sec">Projetos de Lei (PLNs) e MPVs de crédito</h2>
+    <h2 class="sec">${esc(tituloSecaoPlns(plns))}</h2>
     ${plns.map(p => { const rot = plnRotulo(p); return `
       <div class="bloco" id="${bm(p.key)}">
         <h3 class="item-h">${esc(p.sigla)} ${esc(p.numero)}${rot ? '<span class="ass">  ·  ' + esc(rot) + '</span>' : ''}</h3>
@@ -3518,7 +3587,7 @@ async function exportarDocx() {
   filhos.push(new Paragraph({
     alignment: AlignmentType.CENTER,
     spacing: { after: 220, ...L15 },
-    children: [new TextRun({ text: `${app.sessaoAtiva ? 'Sessão: ' + app.sessaoAtiva.nome + ' · ' : ''}${new Date().toLocaleDateString('pt-BR')} · ${vetos.length} veto(s)${plns.length ? ' · ' + plns.length + ' PLN/MPV' : ''}`, italics: true, size: 16, color: '6b7280' })],
+    children: [new TextRun({ text: `${app.sessaoAtiva ? 'Sessão: ' + app.sessaoAtiva.nome + ' · ' : ''}${new Date().toLocaleDateString('pt-BR')} · ${vetos.length} veto(s)${plns.length ? ' · ' + plns.length + ' ' + rotuloItensCN(plns) : ''}`, italics: true, size: 16, color: '6b7280' })],
   }));
 
   // Índice (sumário) com a página de cada item — os números são preenchidos
@@ -3600,7 +3669,7 @@ async function exportarDocx() {
     filhos.push(new Paragraph({
       spacing: { before: 480, after: 80, ...L15 },
       border: { bottom: { color: '00A859', space: 1, style: BorderStyle.SINGLE, size: 8 } },
-      children: [new TextRun({ text: 'Projetos de Lei (PLNs) e MPVs de crédito', bold: true, size: 22, color: '003c1f' })],
+      children: [new TextRun({ text: tituloSecaoPlns(plns), bold: true, size: 22, color: '003c1f' })],
     }));
     plns.forEach(p => {
       const rot = plnRotulo(p);
@@ -3636,7 +3705,7 @@ async function exportarDocx() {
     a.download = `${prefixo}${sufixo}_${new Date().toISOString().slice(0, 10)}.docx`;
     a.click();
     URL.revokeObjectURL(url);
-    mostrarToast(`✓ Word gerado (${vetos.length} veto(s)${plns.length ? ' + ' + plns.length + ' PLN/MPV' : ''}).`, 'sucesso');
+    mostrarToast(`✓ Word gerado (${vetos.length} veto(s)${plns.length ? ' + ' + plns.length + ' ' + rotuloItensCN(plns) : ''}).`, 'sucesso');
   } catch (e) { console.error('[congresso] exportarDocx', e); mostrarToast('Erro ao gerar Word: ' + e.message, 'erro'); }
 }
 
