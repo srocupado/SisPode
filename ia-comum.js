@@ -79,8 +79,8 @@ const PROVEDORES_META = {
  * conta dentro do limite e 12000 truncava a redação); pensar: 'alto' — liga o
  * raciocínio no nível máximo em cada provedor (Gemini 3: thinkingLevel high;
  * Gemini 2.5: raciocínio padrão do modelo; Anthropic: extended thinking; OpenAI, modelos
- * de raciocínio: reasoning effort high). Sem `opcoes`, a chamada é a da nota
- * comum, intacta.
+ * de raciocínio: reasoning effort high); json: true — resposta em JSON (no Gemini, o modo de resposta JSON;
+ * nos outros, só o pedido do prompt). Sem `opcoes`, a chamada é a da nota comum, intacta.
  */
 /**
  * Modelos Claude com raciocínio adaptativo (thinking.type "adaptive" + output_config.effort):
@@ -437,6 +437,10 @@ async function chamarIA({ provedorId, apiKey, modelo, prompt, pdfBuffers, web, o
     // nível alto o raciocínio usa de 41 a 45 mil tokens e sobram cerca de 20 mil para a resposta, que veio
     // cortada todas as vezes em que precisava de mais. Quando quem chama pede resposta longa, o nível é o
     // médio (o padrão do Carbon), que deixa espaço para ela.
+    // Modo de resposta JSON (`opcoes.json`, as etapas da NTA que não buscam): o Gemini só consegue devolver JSON válido.
+    // Sem ele, a redação da análise da NTA do PL 1893/2026 (15/12/2026, Gemini 4 Carbon) voltou inteira, mas com a
+    // sintaxe quebrada, e a geração parou na 14ª chamada. Com busca (google_search) o Gemini não aceita o modo JSON.
+    if (opcoes.json && !web) body.generationConfig.responseMimeType = 'application/json';
     const gemini4 = /gemini-4/.test(m);
     if (gemini4 && (pensarAlto || nivelPensar)) body.generationConfig.maxOutputTokens = 65536;
     if (pensarAlto && !/gemini-2\.5/.test(m)) body.generationConfig.thinkingConfig = { thinkingLevel: gemini4 && maxSaida > 20000 ? 'medium' : 'high' };

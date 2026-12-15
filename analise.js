@@ -9062,6 +9062,60 @@ async function salvarPautaManual() {
 // na segunda, e sem documento não tem de onde inventar cifra.
 
 const PARECER_PATH = (ch, sub) => `${FIREBASE_URL}/pareceres/${encodeURIComponent(ch)}${sub ? '/' + sub : ''}.json`;
+
+// ---- NTA interrompida: retomada e registro da falha (15/12/2026) -----------------------------------------------
+// A NTA do PL 1893/2026 parou na 14ª chamada (a redação da análise voltou com o JSON quebrado), depois de quase 20
+// minutos; o aviso durou 3,5 segundos e a leitura, as pesquisas e três redações pagas foram descartadas. Agora cada
+// etapa cara fica em /nta_rascunhos/<chave> assim que sai (os dados vão como TEXTO JSON: o banco não aceita certas
+// chaves e apaga listas vazias), a falha fica na tela até ser fechada e vai para /nta_falhas.
+const NTA_RASCUNHO_PATH = (ch, sub) => `${FIREBASE_URL}/nta_rascunhos/${encodeURIComponent(ch)}${sub ? '/' + sub : ''}.json`;
+const NTA_FALHAS_PATH = `${FIREBASE_URL}/nta_falhas.json`;
+const ROTULO_BOTAO_NTA = '⚖ Nota Técnica Analítica (NTA)';
+const NOMES_ETAPA_NTA = { leitura: 'leitura dos documentos', pesquisa: 'pesquisas na internet', 'redacao-1': 'redação da matéria', 'redacao-1b': 'redação do debate', 'redacao-1c': 'redação de quem se posicionou', 'redacao-2': 'redação da análise', 'redacao-2b': 'redação dos caminhos e da abertura', revisao: 'revisão' };
+/** Os documentos da geração: a retomada só vale para os mesmos (um parecer novo invalida a leitura guardada). */
+function assinaturaDocsNta(docs) {
+  const t = (docs || []).map(d => `${d.rotulo || ''}|${d.url || ''}`).join('\n');
+  let h = 5381; for (let i = 0; i < t.length; i++) h = ((h * 33) ^ t.charCodeAt(i)) >>> 0;
+  return `${(docs || []).length}-${h.toString(36)}`;
+}
+/** O rascunho guardado, com as etapas já lidas de volta do texto JSON; null se não houver ou não se ler. */
+async function carregarRascunhoNta(chave) {
+  const r = await fetch(NTA_RASCUNHO_PATH(chave));
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const g = await r.json();
+  if (!g || !g.etapas || typeof g.etapas !== 'object') return null;
+  const etapas = {};
+  for (const [k, v] of Object.entries(g.etapas)) { try { etapas[k] = JSON.parse(v); } catch (_) { /* etapa ilegível: refeita */ } }
+  let chamadas = [];
+  try { chamadas = JSON.parse(g.chamadas || '[]'); } catch (_) {}
+  return Object.keys(etapas).length ? { meta: g.meta || {}, etapas, chamadas } : null;
+}
+function apagarRascunhoNta(chave) { return fetch(NTA_RASCUNHO_PATH(chave), { method: 'DELETE' }).catch(() => {}); }
+/** Falha que não some: fica no canto da tela até ser fechada (a geração leva de 20 a 60 minutos; ninguém fica olhando). */
+function mostrarFalhaNta(texto) {
+  let el = document.getElementById('an-nta-falha');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'an-nta-falha';
+    el.setAttribute('role', 'alert');
+    el.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:500;max-width:440px;background:#3d0d0d;border:1px solid rgba(240,84,84,.5);color:#ffd6d6;border-radius:8px;padding:12px 36px 12px 14px;font-size:13px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.45);white-space:pre-line';
+    document.body.appendChild(el);
+  }
+  el.textContent = texto;
+  const x = document.createElement('button');
+  x.textContent = '✕'; x.title = 'Fechar';
+  x.style.cssText = 'position:absolute;top:6px;right:8px;background:none;border:0;color:#ffd6d6;font-size:15px;cursor:pointer';
+  x.addEventListener('click', () => el.remove());
+  el.appendChild(x);
+}
+/** O botão da NTA no card: "Retomar NTA" quando há geração interrompida guardada. */
+function rotularBotaoNta(it, interrompida, card) {
+  const el = card || document.querySelector(`.an-card[data-chave="${it.chave}"]`);
+  const b = el?.querySelector('[data-role=btn-parecer]');
+  if (!b || b.disabled) return;
+  b.innerHTML = interrompida ? '↻ Retomar NTA' : ROTULO_BOTAO_NTA;
+  b.dataset.interrompida = interrompida ? '1' : '';
+}
 /** O parecer é da proposição NESTA pauta (a nota é compartilhada entre pautas; o parecer, não). */
 const chaveParecer = it => it._chaveParecer || `${state.pauta.id}__${it.chave}`;
 /** A NTA feita no módulo de notas individuais fica sob a "pauta" da nota (nota-<chave>). */
@@ -9079,6 +9133,10 @@ function carregarMetaParecer(it) {
       if (m && m.em) it._chaveParecer = ind;
     }
     if (m && m.em) { it.parecerMeta = m; atualizarBotaoParecer(it); }
+    // geração interrompida guardada: o botão oferece a retomada
+    if (state.pauta) {
+      try { const r = await fetch(NTA_RASCUNHO_PATH(chaveParecerDaPauta(it), 'meta')); const rm = r.ok ? await r.json() : null; if (rm && rm.em && itemAindaAtivo(it)) rotularBotaoNta(it, true); } catch (_) {}
+    }
   });
 }
 
@@ -9434,7 +9492,8 @@ async function gerarParecerEspecialista(it) {
   const rot = btn ? btn.innerHTML : '';
   // O botão mostra a etapa e o tempo decorrido: com raciocínio alto uma etapa leva minutos,
   // e "apurando…" parado por cinco minutos parece travamento.
-  const t0 = Date.now(); let etapaAtual = '';
+  const t0 = Date.now(); let etapaAtual = '', interrompida = false;
+  let retomavel = [], pPipeline = null;   // etapas guardadas para a retomada; as chamadas, para o registro da falha
   const mostrar = () => { if (btn) btn.innerHTML = `<span class="an-spinner"></span> ${etapaAtual} ${Math.round((Date.now() - t0) / 1000)}s`; };
   const passo = t => { etapaAtual = t; mostrar(); };
   const relogio = setInterval(mostrar, 1000);
@@ -9508,16 +9567,38 @@ async function gerarParecerEspecialista(it) {
       // modelo como "consta da pauta", e a NTA saía cobrando uma nota técnica que não existe.
       pauta: state.pauta && state.pauta.origem !== 'avulsa' ? { titulo: state.pauta.titulo || state.pauta.nome || '', data: dataPauta } : null,
     };
+    // --- retomada: a geração anterior desta NTA, com os mesmos documentos, parou no meio ---------------------
+    const assinatura = assinaturaDocsNta(docs);
+    let rasc = null;
+    try { rasc = await carregarRascunhoNta(destino.chave); } catch (e) { console.warn('NTA: rascunho não lido', e.message); }
+    if (rasc && rasc.meta.assinatura !== assinatura) { await apagarRascunhoNta(destino.chave); rasc = null; }   // documentos mudaram
+    if (rasc) {
+      const feitas = Object.keys(rasc.etapas).map(k => NOMES_ETAPA_NTA[k] || k).join(', ');
+      const retomar = confirm(`A geração anterior desta NTA${rasc.meta.em ? ` (${formatDataHora(rasc.meta.em)}${rasc.meta.modelo ? `, ${rasc.meta.modelo}` : ''})` : ''} parou${rasc.meta.falhaEtapa ? ` em: ${NOMES_ETAPA_NTA[rasc.meta.falhaEtapa] || rasc.meta.falhaEtapa}` : ''}.\n\n`
+        + `Já estão guardadas: ${feitas}.\n\nOK: retomar de onde parou, sem pagar essas etapas de novo.\nCancelar: gerar do zero.`);
+      if (!retomar) { await apagarRascunhoNta(destino.chave); rasc = null; }
+    }
+    if (rasc) { ctx.retomada = { ...rasc.etapas, chamadas: rasc.chamadas }; retomavel = Object.keys(rasc.etapas); }
+    const metaRascunho = () => ({ em: new Date().toISOString(), por: cfg.nomeUsuario || 'equipe', provedor: pid, modelo: esc.modelo, materia: ctx.identificacao, assinatura, etapas: retomavel });
     const io = {
       // `pensar` vem do pipeline: alto na leitura e na redação, médio nas pesquisas e na revisão.
       // `ler`: nas pesquisas, o modelo abre e lê as páginas além de buscar (ver LEITURA DE PÁGINAS em ia-comum.js).
-      chamarModelo: ({ prompt, pdfBuffers, web, pensar, buscas, ler }) => chamarIA({ provedorId: pid, apiKey: esc.apiKey, modelo: esc.modelo, prompt, pdfBuffers, web: !!web, opcoes: { maxSaida: 32000, pensar: pensar || 'medio', stream: true, ...(buscas ? { maxBuscas: buscas } : {}), ...(ler ? { lerPaginas: true } : {}) } }),
+      // `json`: as etapas sem busca respondem em JSON (no Gemini, o modo de resposta JSON).
+      chamarModelo: ({ prompt, pdfBuffers, web, pensar, buscas, ler, json }) => chamarIA({ provedorId: pid, apiKey: esc.apiKey, modelo: esc.modelo, prompt, pdfBuffers, web: !!web, opcoes: { maxSaida: 32000, pensar: pensar || 'medio', stream: true, ...(buscas ? { maxBuscas: buscas } : {}), ...(ler ? { lerPaginas: true } : {}), ...(json ? { json: true } : {}) } }),
       fetchFn: (u, o) => fetch(u, o),
       lerPdf: b => extrairTextoPdf(b.slice(0)),
       onPasso: passo,
+      // cada etapa cara, assim que sai: é o que a próxima geração retoma se esta cair
+      salvarEtapa: async (nome, dados, chamadas) => {
+        if (!retomavel.includes(nome)) retomavel.push(nome);
+        pPipeline = { chamadas };
+        const r = await fetch(NTA_RASCUNHO_PATH(destino.chave), { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ [`etapas/${nome}`]: JSON.stringify(dados), chamadas: JSON.stringify(chamadas), meta: metaRascunho() }) });
+        if (!r.ok) { retomavel = retomavel.filter(x => x !== nome); throw new Error(`HTTP ${r.status}`); }
+      },
     };
     const p = await gerarParecerPE5(ctx, io);
-    if (p.erro) { mostrarToast(p.erro, 'aviso'); console.warn('Parecer:', p); return; }
+    if (p.erro) { pPipeline = p; throw Object.assign(new Error(p.erro), { etapaNta: p.etapa || '' }); }
     p.modelo = esc.modelo;
     p.escolha = { faixa: esc.faixa || '', motivo: esc.motivo || '', ressalva: esc.ressalva || '' };
     p.processo = processo;                       // cenário e documentos, como o módulo de Plenário os vê
@@ -9541,6 +9622,9 @@ async function gerarParecerEspecialista(it) {
       console.warn('Firebase:', e.message);
     }
     atualizarBotaoParecer(it);
+    // NTA pronta e gravada: o rascunho da retomada não serve mais (sem gravar, ele fica: a geração pode ser retomada)
+    if (salvoNoFirebase) await apagarRascunhoNta(destino.chave);
+    else interrompida = retomavel.length > 0;
 
     abrirParecerEspecialista(it);
     if (p.versao === 5) {
@@ -9559,11 +9643,28 @@ async function gerarParecerEspecialista(it) {
     }
 
   } catch (e) {
-    if (!isAbortError(e)) { console.error(e); mostrarToast('Falha ao gerar a NTA: ' + e.message, 'erro'); }
+    interrompida = retomavel.length > 0;
+    if (!isAbortError(e)) {
+      console.error('NTA:', e, pPipeline);
+      const minutos = Math.round((Date.now() - t0) / 6000) / 10;
+      const chamadas = (pPipeline && Array.isArray(pPipeline.chamadas)) ? pPipeline.chamadas : [];
+      const tok = chamadas.filter(c => !c.anterior).reduce((s, c) => s + (c.tokens?.total || 0), 0);
+      const etapaFalha = e.etapaNta || '';
+      mostrarFalhaNta(`A NTA de ${it.sigla} ${it.numero}/${it.ano} não foi gerada.\n`
+        + `${etapaFalha ? `Parou em: ${NOMES_ETAPA_NTA[etapaFalha] || etapaFalha}. ` : ''}${e.message}\n`
+        + `${minutos} min · ${chamadas.filter(c => !c.anterior).length} chamada(s)${tok ? ` · ${Math.round(tok / 1000)} mil tokens` : ''}.\n`
+        + (interrompida ? `Guardado para a retomada: ${retomavel.map(k => NOMES_ETAPA_NTA[k] || k).join(', ')}. Clique em "↻ Retomar NTA" para continuar de onde parou, sem pagar essas etapas de novo.` : 'Nenhuma etapa ficou guardada: a próxima geração começa do zero.'));
+      // registro para diagnóstico (sem a chave de API e sem o texto dos documentos)
+      const falha = { em: new Date().toISOString(), chave: destino.chave, materia: `${it.sigla} ${it.numero}/${it.ano}`, por: cfg.nomeUsuario || 'equipe', provedor: pid, modelo: esc.modelo,
+        etapa: etapaFalha, erro: String(e.message || e).slice(0, 2000), minutos, retomavel, chamadas: JSON.stringify(chamadas).slice(0, 60000) };
+      try { await fetch(NTA_FALHAS_PATH, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(falha) }); } catch (_) {}
+      if (interrompida) { try { await fetch(NTA_RASCUNHO_PATH(destino.chave, 'meta'), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ falhaEtapa: etapaFalha, falhaErro: falha.erro.slice(0, 500), falhaEm: falha.em }) }); } catch (_) {} }
+    }
   } finally {
     clearInterval(relogio);
     iaInFlightDec();
     if (btn) { btn.disabled = false; btn.innerHTML = rot; }
+    rotularBotaoNta(it, interrompida, card);
   }
 }
 
