@@ -1988,17 +1988,6 @@ bot.command('celulares', async ctx => {
   L.push('Veja a lista com /celulares.');
   return ctx.reply(L.join('\n\n'));
 });
-// Teste (temporário, 16/12/2026): o celular sem o +55 ("11987334807") fica tocável no Telegram? Manda o mesmo
-// número (fictício) em formatos sem o código do país e, para comparação, o formato atual.
-bot.command('testecelular', async ctx => {
-  const bloqueio = soAdminNoPrivado(ctx);
-  if (bloqueio) return ctx.reply(bloqueio);
-  await ctx.reply('A) 11987334807\nB) 11-98733-4807\nC) 11 98733-4807\nD) (11) 98733-4807\nE) +55-11-98733-4807 (o formato atual)');
-  const n = '11987334807';
-  try { await ctx.reply(`F) ${n}`, { entities: [{ type: 'phone_number', offset: 3, length: n.length }] }); }
-  catch (e) { await ctx.reply(`F) o Telegram recusou a marcação de telefone: ${e.description || e.message}`); }
-  return ctx.reply('Toque em cada número (A a F) e me diga quais abrem a ligação.');
-});
 bot.command('celular', async ctx => {
   const bloqueio = soAdminNoPrivado(ctx);
   if (bloqueio) return ctx.reply(bloqueio);

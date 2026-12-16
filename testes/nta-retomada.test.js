@@ -78,13 +78,57 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     ok(!c.p.erro, 'banco fora do ar: a geração segue (só não poderá ser retomada)');
   }
 
+  console.log('\n== 4b. retomada no meio da pesquisa (16/12/2026) ==');
+  {
+    const { ioDeReferencia, ctxDeReferencia } = require('./pe5-referencia.js');
+    const guardado = {}; let chamadasGuardadas = [];
+    const salvarEtapa = async (nome, dados, chamadas) => { guardado[nome] = JSON.parse(JSON.stringify(dados)); chamadasGuardadas = JSON.parse(JSON.stringify(chamadas)); };
+    const r = ioDeReferencia({});
+    const base = r.io.chamarModelo;
+    // a busca do histórico no Congresso não volta nunca (aba fechada, extensão recarregada): a geração morre ali
+    const chamarModelo = a => (a.etapa === 'pesquisa-congresso' ? new Promise(() => {}) : base(a));
+    PL.gerarParecerPE5(ctxDeReferencia(), { ...r.io, chamarModelo, salvarEtapa });
+    const prontas = ['pesquisa-pistas', 'pesquisa-internacional', 'pesquisa-contexto', 'pesquisa-debate'];
+    for (let i = 0; i < 200 && !prontas.every(k => k in guardado); i++) await new Promise(res => setTimeout(res, 25));
+    const subs = Object.keys(guardado).filter(k => /^pesquisa-/.test(k));
+    ok(prontas.every(k => k in guardado) && !('pesquisa' in guardado) && !('pesquisa-congresso' in guardado),
+      `cada requisição da pesquisa fica guardada assim que volta, mesmo com a pesquisa inteira por terminar (${subs.join(', ')})`);
+    ok(Object.values(guardado).every(v => !('avisosPaginas' in v) || Array.isArray(v.avisosPaginas)) && !JSON.stringify(guardado['pesquisa-internacional']).includes('"falhou"'), 'a busca guardada é a resposta já limpa (com os avisos de leitura de página)');
+    const v2 = [];
+    const b = await gerarReferencia({ onChamada: c => v2.push(c.etapa), ctx: { retomada: { ...guardado, chamadas: chamadasGuardadas } } });
+    ok(!b.p.erro, `a retomada termina a NTA${b.p.erro ? ' — ' + b.p.erro : ''}`);
+    ok(v2.includes('pesquisa-congresso') && !v2.some(e => e === 'leitura' || subs.includes(e)), `a retomada só refaz a busca que não voltou (chamou: ${v2.filter(e => /^pesquisa|^leitura/.test(e)).join(', ')})`);
+    const ref = await gerarReferencia({});
+    ok(JSON.stringify(b.p.doc) === JSON.stringify(ref.p.doc), 'a NTA retomada no meio da pesquisa é igual à gerada de uma vez');
+    ok(b.p.consumo.retomadas.includes('pesquisa-pistas') && b.p.consumo.retomadas.includes('pesquisa-internacional'), 'o consumo diz quais requisições foram retomadas');
+  }
+
   console.log('\n== 5. a tela ==');
   {
     const tela = fs.readFileSync(path.join(RAIZ, 'analise.js'), 'utf8');
-    ok(/salvarEtapa: async \(nome, dados, chamadas\)/.test(tela) && /\[`etapas\/\$\{nome\}`\]: JSON\.stringify\(dados\)/.test(tela), 'cada etapa vai para /nta_rascunhos como texto JSON (o banco apaga listas vazias e recusa certas chaves)');
+    ok(/salvarEtapa: \(nome, dados, chamadas\) => \{\n\s+const vez = filaRascunho\.then/.test(tela) && /filaRascunho = vez\.catch/.test(tela), 'as gravações do rascunho vão em fila (as buscas terminam em paralelo; a lista de chamadas não volta atrás)');
+    ok(/\[`etapas\/\$\{nome\}`\]: JSON\.stringify\(dados\)/.test(tela), 'cada etapa vai para /nta_rascunhos como texto JSON (o banco apaga listas vazias e recusa certas chaves)');
     ok(/if \(rasc && rasc\.meta\.assinatura !== assinatura\)/.test(tela) && /OK: retomar de onde parou/.test(tela), 'retomada só com os mesmos documentos, e perguntando');
     ok(/if \(p\.erro\) \{ pPipeline = p; throw/.test(tela) && /mostrarFalhaNta\(`A NTA de/.test(tela) && /fetch\(NTA_FALHAS_PATH, \{ method: 'POST'/.test(tela), 'a falha fica na tela até ser fechada e vai para /nta_falhas (antes: aviso de 3,5 s e nada gravado)');
     ok(/if \(salvoNoFirebase\) await apagarRascunhoNta\(destino\.chave\)/.test(tela) && /rotularBotaoNta\(it, interrompida, card\)/.test(tela) && /'↻ Retomar NTA'/.test(tela), 'NTA gravada apaga o rascunho; geração interrompida deixa o botão em "Retomar NTA"');
+    // nomes das etapas e varredura dos rascunhos abandonados
+    const N = new Function('fetch', `const FIREBASE_URL = 'https://fb';\n${tela.match(/const NOMES_ETAPA_NTA = [^\n]+/)[0]}\n${tela.match(/\/\/ Requisições da pesquisa guardadas[\s\S]*?\n\/\*\* Os documentos da geração/)[0].replace(/\/\*\* Os documentos da geração$/, '')}\nreturn { nomeEtapaNta, listaEtapasNta, limparRascunhosNtaAntigos };`);
+    const apagados = [];
+    const agora = Date.parse('2026-12-16T12:00:00Z');
+    const metas = { 'a__PL-1-2026': '2026-12-15T10:00:00Z', 'b__PL-2-2026': '2026-12-01T10:00:00Z', 'c__PL-3-2026': null };
+    const F = N(async (u, o) => {
+      if (o && o.method === 'DELETE') { apagados.push(decodeURIComponent(u)); return { ok: true }; }
+      if (/nta_rascunhos\.json\?shallow=true$/.test(u)) return { ok: true, json: async () => Object.fromEntries(Object.keys(metas).map(k => [k, true])) };
+      const k = decodeURIComponent(u.match(/nta_rascunhos\/(.+)\/meta\/em\.json$/)[1]);
+      return { ok: true, json: async () => metas[k] };
+    });
+    ok(F.nomeEtapaNta('pesquisa-debate-economia') === 'busca do debate (economia)' && F.nomeEtapaNta('pesquisa-complementar-2') === '2ª rodada complementar da pesquisa' && F.nomeEtapaNta('redacao-2') === 'redação da análise', 'nomes por extenso das requisições da pesquisa');
+    ok(F.listaEtapasNta(['leitura', 'pesquisa-pistas', 'pesquisa']) === 'leitura dos documentos, pesquisas na internet' && F.listaEtapasNta(['leitura', 'pesquisa-pistas']) === 'leitura dos documentos, pistas de pesquisa', 'com a pesquisa inteira guardada, as requisições dela não se repetem na lista');
+    const n = await F.limparRascunhosNtaAntigos(agora);
+    ok(n === 1 && apagados.length === 1 && /b__PL-2-2026/.test(apagados[0]), `rascunho abandonado há mais de 7 dias sai do banco; o recente e o sem data ficam (apagados: ${apagados.join(', ')})`);
+    await F.limparRascunhosNtaAntigos(agora);
+    ok(apagados.length === 1, 'a varredura roda uma vez por sessão');
+    ok(/limparRascunhosNtaAntigos\(\);   \/\/ em segundo plano/.test(tela), 'a varredura começa junto com a NTA, sem segurá-la');
     ok(!/apiKey/.test((tela.match(/const falha = \{[^\n]*\n[^\n]*/) || [''])[0]), 'o registro da falha não leva a chave de API');
     // mostrarFalhaNta numa página mínima
     const { parseHTML } = require(path.join(RAIZ, 'bot', 'node_modules', 'linkedom'));
