@@ -186,6 +186,24 @@ const em = (iso, hhmm) => new Date(`${iso}T${hhmm}:00-03:00`);
   await vg3.tick(em('2026-12-24', '08:00'));
   ok(/^🔎 Hoje \(quinta-feira, 24\/12\/2026\) não há projeto de autoria ou relatoria do Podemos/.test(ultimos(1)[0]), 'quinta sem projeto do Podemos: avisa e não acompanha');
 
+  console.log('\n== grupo convertido em supergrupo ==');
+  {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'vigia-'));
+    V.definirGrupo(dir2, '-100');
+    const recebidos = [];
+    const vgS = V.criarVigia({ dir: dir2, destino: () => V.grupoComissoes(dir2), io,
+      enviar: async (chat, t) => {
+        if (chat === '-100') throw Object.assign(new Error("Call to 'sendMessage' failed! (400: Bad Request: group chat was upgraded to a supergroup chat)"), { error_code: 400, parameters: { migrate_to_chat_id: -100777 } });
+        recebidos.push({ chat, t });
+      } });
+    await vgS.tick(em('2026-12-28', '14:00'));
+    ok(recebidos.length === 1 && recebidos[0].chat === '-100777' && /^🗓️ Mapa de amanhã/.test(recebidos[0].t), 'o mapa sai no supergrupo, com o ID novo que o Telegram informou');
+    ok(V.grupoComissoes(dir2) === '-100777', 'o ID novo fica gravado (o fim do tick não volta ao antigo)');
+    await vgS.tick(em('2026-12-28', '14:01'));
+    ok(recebidos.length === 1, 'e o mapa não se repete');
+    fs.rmSync(dir2, { recursive: true, force: true });
+  }
+
   console.log('\n== ligação no bot ==');
   const idx = fs.readFileSync(path.join(RAIZ, 'bot', 'index.js'), 'utf8');
   ok(/bot\.command\('grupocomissoes'/.test(idx) && /VIGIA_COMISSOES\.definirGrupo\(DADOS_DIR, ctx\.chat\.id\)/.test(idx), '/grupocomissoes no grupo grava o grupo (só o administrador)');

@@ -177,7 +177,16 @@ function criarVigia(cfg) {
   const enviar = async texto => {
     const destino = cfg.destino();
     if (!destino) return false;
-    await cfg.enviar(destino, texto);
+    try { await cfg.enviar(destino, texto); }
+    catch (e) {
+      // Grupo convertido em supergrupo (16/12/2026: "group chat was upgraded to a supergroup chat"): o Telegram
+      // muda o ID e informa o novo; o bot passa a usá-lo e reenvia, sem precisar de novo /grupocomissoes.
+      const novo = e && (e.parameters?.migrate_to_chat_id || e.error?.parameters?.migrate_to_chat_id);
+      if (!novo || String(destino) !== String(grupoComissoes(dir))) throw e;
+      definirGrupo(dir, novo);
+      console.log(`[vigia-comissoes] grupo convertido em supergrupo: ${destino} → ${novo}`);
+      await cfg.enviar(String(novo), texto);
+    }
     return true;
   };
   let emCurso = false, ultimaDescoberta = 0;
@@ -307,6 +316,9 @@ function criarVigia(cfg) {
       for (const k of Object.keys(st.dias || {}).sort().slice(0, -7)) delete st.dias[k];
       for (const k of Object.keys(st.mapas || {}).sort().slice(0, -7)) delete st.mapas[k];
     } finally {
+      // o grupo é o do arquivo agora: /grupocomissoes (ou a troca para supergrupo) pode ter mudado no meio do tick
+      const g = carregar(dir).grupoId;
+      if (g) st.grupoId = g; else delete st.grupoId;
       gravar(dir, st);
       emCurso = false;
     }
