@@ -495,9 +495,13 @@ async function gerarParecerPE5(ctx, io) {
     // disso vai para a nota: as pistas entram nos pedidos de busca, que só registram o que uma página lida confirmar.
     // Se a chamada falhar, a pesquisa segue sem pistas.
     passo('listando onde procurar: países, decisões e atores a conferir…');
-    let pistas = null;
-    try { const rp = await chamar('pesquisa-pistas', R.pe5PromptPistas({ identificacao: ctx.identificacao, ementa: ctx.ementa, leitura, coleta, hoje: hojeBR }), { pensar: 'medio' }); pistas = R.pe5PistasLimpar(pe5ExtrairJson(rp.text)); if (R.pe5PistasVazias(pistas)) pistas = null; }
-    catch (_) { pistas = null; }
+    // Cada requisição da pesquisa é guardada assim que sai (16/12/2026): as pistas, cada uma das sete buscas e cada
+    // rodada complementar. Se a geração cair no meio da pesquisa, a retomada reaproveita o que já tinha voltado.
+    const vp = await etapa('pesquisa-pistas', async () => {
+      try { const rp = await chamar('pesquisa-pistas', R.pe5PromptPistas({ identificacao: ctx.identificacao, ementa: ctx.ementa, leitura, coleta, hoje: hojeBR }), { pensar: 'medio' }); const pl = R.pe5PistasLimpar(pe5ExtrairJson(rp.text)); return { pistas: R.pe5PistasVazias(pl) ? null : pl }; }
+      catch (_) { return { falhou: true }; }
+    });
+    const pistas = (vp && !vp.falhou && vp.pistas) || null;
     passo('pesquisando o debate, a experiência de outros países, o contexto jurídico e o histórico no Congresso…');
     const base = { identificacao: ctx.identificacao, ementa: ctx.ementa, leitura, coleta, hoje: hojeBR, noticias, pistas };
     // Cada pesquisa busca E LÊ as páginas (`ler`), com até doze buscas e doze páginas por chamada (eram trinta e 25 no
@@ -506,8 +510,14 @@ async function gerarParecerPE5(ctx, io) {
     // saiu com dois países e nenhuma decisão judicial.
     const avisosLeitura = new Set();
     const uma = async (nome, prompt, grupos) => {
-      try { const r = await chamar(nome, prompt, { web: true, pensar: 'medio', buscas: 12, ler: true }); for (const a of r.avisos || []) avisosLeitura.add(a); const j = await jsonDe(nome, r); if (!j) return { falhou: true, avisos: [`A pesquisa (${nome}) não devolveu resultado utilizável.`] }; return await pe5LimparPesquisa(j, grupos, io.fetchFn || null); }
-      catch (e) { return { falhou: true, avisos: [`A pesquisa (${nome}) falhou: ${e.message}`] }; }
+      const v = await etapa(nome, async () => {
+        try { const r = await chamar(nome, prompt, { web: true, pensar: 'medio', buscas: 12, ler: true }); const j = await jsonDe(nome, r); if (!j) return { falhou: true, avisos: [`A pesquisa (${nome}) não devolveu resultado utilizável.`], avisosPaginas: r.avisos || [] }; return { ...(await pe5LimparPesquisa(j, grupos, io.fetchFn || null)), avisosPaginas: r.avisos || [] }; }
+        catch (e) { return { falhou: true, avisos: [`A pesquisa (${nome}) falhou: ${e.message}`] }; }
+      });
+      // os avisos de leitura de página vão junto com a busca guardada (a retomada também os mostra)
+      const { avisosPaginas, ...resto } = v || {};
+      for (const a of Array.isArray(avisosPaginas) ? avisosPaginas : []) avisosLeitura.add(a);
+      return resto;
     };
     // O debate vai em QUATRO buscas, uma por grupo de atores, cada uma com os dois lados (ver PE5_GRUPOS_DEBATE).
     // Numa busca só, o modelo voltava com 11 atores onde havia mais de 20; em duas (apoio e crítica), entidades,

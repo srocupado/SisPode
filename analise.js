@@ -9139,6 +9139,46 @@ const NTA_RASCUNHO_PATH = (ch, sub) => `${FIREBASE_URL}/nta_rascunhos/${encodeUR
 const NTA_FALHAS_PATH = `${FIREBASE_URL}/nta_falhas.json`;
 const ROTULO_BOTAO_NTA = '⚖ Nota Técnica Analítica (NTA)';
 const NOMES_ETAPA_NTA = { leitura: 'leitura dos documentos', pesquisa: 'pesquisas na internet', 'redacao-1': 'redação da matéria', 'redacao-1b': 'redação do debate', 'redacao-1c': 'redação de quem se posicionou', 'redacao-2': 'redação da análise', 'redacao-2b': 'redação dos caminhos e da abertura', revisao: 'revisão' };
+// Requisições da pesquisa guardadas uma a uma (16/12/2026).
+const NOMES_PESQUISA_NTA = { 'pesquisa-pistas': 'pistas de pesquisa', 'pesquisa-debate': 'busca do debate (política)', 'pesquisa-internacional': 'busca da experiência internacional',
+  'pesquisa-contexto': 'busca do contexto jurídico', 'pesquisa-congresso': 'busca do histórico no Congresso' };
+function nomeEtapaNta(k) {
+  if (NOMES_ETAPA_NTA[k]) return NOMES_ETAPA_NTA[k];
+  if (NOMES_PESQUISA_NTA[k]) return NOMES_PESQUISA_NTA[k];
+  let m = /^pesquisa-debate-(.+)$/.exec(k);
+  if (m) return `busca do debate (${m[1]})`;
+  m = /^pesquisa-complementar(?:-(\d+))?$/.exec(k);
+  if (m) return `${m[1] || 1}ª rodada complementar da pesquisa`;
+  return k;
+}
+/** O que está guardado, por extenso. Com a pesquisa inteira guardada, as requisições dela não se repetem na lista. */
+function listaEtapasNta(chaves) {
+  const ks = (chaves || []).filter(k => !(k !== 'pesquisa' && /^pesquisa-/.test(k) && (chaves || []).includes('pesquisa')));
+  return ks.map(nomeEtapaNta).join(', ');
+}
+// Rascunho de NTA abandonado (ninguém retomou nem gerou de novo) sai do banco depois de 7 dias; a varredura roda uma
+// vez por sessão, ao começar uma NTA. O rascunho da NTA concluída e gravada é apagado na hora.
+const NTA_RASCUNHO_VALIDADE_DIAS = 7;
+let _varreduraRascunhosNta = null;
+function limparRascunhosNtaAntigos(agora = Date.now()) {
+  if (_varreduraRascunhosNta) return _varreduraRascunhosNta;
+  _varreduraRascunhosNta = (async () => {
+    let apagados = 0;
+    try {
+      const r = await fetch(`${FIREBASE_URL}/nta_rascunhos.json?shallow=true`);
+      const chaves = r.ok ? Object.keys((await r.json()) || {}) : [];
+      for (const ch of chaves) {
+        try {
+          const m = await (await fetch(`${FIREBASE_URL}/nta_rascunhos/${encodeURIComponent(ch)}/meta/em.json`)).json();
+          const t = m ? Date.parse(m) : NaN;
+          if (Number.isFinite(t) && agora - t > NTA_RASCUNHO_VALIDADE_DIAS * 864e5) { await fetch(`${FIREBASE_URL}/nta_rascunhos/${encodeURIComponent(ch)}.json`, { method: 'DELETE' }); apagados++; }
+        } catch (_) { /* fica para a próxima varredura */ }
+      }
+    } catch (e) { console.warn('NTA: varredura de rascunhos antigos', e.message); }
+    return apagados;
+  })();
+  return _varreduraRascunhosNta;
+}
 /** Os documentos da geração: a retomada só vale para os mesmos (um parecer novo invalida a leitura guardada). */
 function assinaturaDocsNta(docs) {
   const t = (docs || []).map(d => `${d.rotulo || ''}|${d.url || ''}`).join('\n');
@@ -9636,16 +9676,18 @@ async function gerarParecerEspecialista(it) {
     };
     // --- retomada: a geração anterior desta NTA, com os mesmos documentos, parou no meio ---------------------
     const assinatura = assinaturaDocsNta(docs);
+    limparRascunhosNtaAntigos();   // em segundo plano: não segura a geração
     let rasc = null;
     try { rasc = await carregarRascunhoNta(destino.chave); } catch (e) { console.warn('NTA: rascunho não lido', e.message); }
     if (rasc && rasc.meta.assinatura !== assinatura) { await apagarRascunhoNta(destino.chave); rasc = null; }   // documentos mudaram
     if (rasc) {
-      const feitas = Object.keys(rasc.etapas).map(k => NOMES_ETAPA_NTA[k] || k).join(', ');
-      const retomar = confirm(`A geração anterior desta NTA${rasc.meta.em ? ` (${formatDataHora(rasc.meta.em)}${rasc.meta.modelo ? `, ${rasc.meta.modelo}` : ''})` : ''} parou${rasc.meta.falhaEtapa ? ` em: ${NOMES_ETAPA_NTA[rasc.meta.falhaEtapa] || rasc.meta.falhaEtapa}` : ''}.\n\n`
+      const feitas = listaEtapasNta(Object.keys(rasc.etapas));
+      const retomar = confirm(`A geração anterior desta NTA${rasc.meta.em ? ` (${formatDataHora(rasc.meta.em)}${rasc.meta.modelo ? `, ${rasc.meta.modelo}` : ''})` : ''} parou${rasc.meta.falhaEtapa ? ` em: ${nomeEtapaNta(rasc.meta.falhaEtapa)}` : ''}.\n\n`
         + `Já estão guardadas: ${feitas}.\n\nOK: retomar de onde parou, sem pagar essas etapas de novo.\nCancelar: gerar do zero.`);
       if (!retomar) { await apagarRascunhoNta(destino.chave); rasc = null; }
     }
     if (rasc) { ctx.retomada = { ...rasc.etapas, chamadas: rasc.chamadas }; retomavel = Object.keys(rasc.etapas); }
+    let filaRascunho = Promise.resolve();
     const metaRascunho = () => ({ em: new Date().toISOString(), por: cfg.nomeUsuario || 'equipe', provedor: pid, modelo: esc.modelo, materia: ctx.identificacao, assinatura, etapas: retomavel });
     const io = {
       // `pensar` vem do pipeline: alto na leitura e na redação, médio nas pesquisas e na revisão.
@@ -9656,12 +9698,18 @@ async function gerarParecerEspecialista(it) {
       lerPdf: b => extrairTextoPdf(b.slice(0)),
       onPasso: passo,
       // cada etapa cara, assim que sai: é o que a próxima geração retoma se esta cair
-      salvarEtapa: async (nome, dados, chamadas) => {
-        if (!retomavel.includes(nome)) retomavel.push(nome);
-        pPipeline = { chamadas };
-        const r = await fetch(NTA_RASCUNHO_PATH(destino.chave), { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ [`etapas/${nome}`]: JSON.stringify(dados), chamadas: JSON.stringify(chamadas), meta: metaRascunho() }) });
-        if (!r.ok) { retomavel = retomavel.filter(x => x !== nome); throw new Error(`HTTP ${r.status}`); }
+      // As gravações vão em FILA (16/12/2026): as buscas da pesquisa terminam em paralelo, e uma gravação que chegasse
+      // fora de ordem poria no banco a lista de chamadas mais antiga.
+      salvarEtapa: (nome, dados, chamadas) => {
+        const vez = filaRascunho.then(async () => {
+          if (!retomavel.includes(nome)) retomavel.push(nome);
+          pPipeline = { chamadas };
+          const r = await fetch(NTA_RASCUNHO_PATH(destino.chave), { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ [`etapas/${nome}`]: JSON.stringify(dados), chamadas: JSON.stringify(chamadas), meta: metaRascunho() }) });
+          if (!r.ok) { retomavel = retomavel.filter(x => x !== nome); throw new Error(`HTTP ${r.status}`); }
+        });
+        filaRascunho = vez.catch(() => {});
+        return vez;
       },
     };
     const p = await gerarParecerPE5(ctx, io);
@@ -9718,9 +9766,9 @@ async function gerarParecerEspecialista(it) {
       const tok = chamadas.filter(c => !c.anterior).reduce((s, c) => s + (c.tokens?.total || 0), 0);
       const etapaFalha = e.etapaNta || '';
       mostrarFalhaNta(`A NTA de ${it.sigla} ${it.numero}/${it.ano} não foi gerada.\n`
-        + `${etapaFalha ? `Parou em: ${NOMES_ETAPA_NTA[etapaFalha] || etapaFalha}. ` : ''}${e.message}\n`
+        + `${etapaFalha ? `Parou em: ${nomeEtapaNta(etapaFalha)}. ` : ''}${e.message}\n`
         + `${minutos} min · ${chamadas.filter(c => !c.anterior).length} chamada(s)${tok ? ` · ${Math.round(tok / 1000)} mil tokens` : ''}.\n`
-        + (interrompida ? `Guardado para a retomada: ${retomavel.map(k => NOMES_ETAPA_NTA[k] || k).join(', ')}. Clique em "↻ Retomar NTA" para continuar de onde parou, sem pagar essas etapas de novo.` : 'Nenhuma etapa ficou guardada: a próxima geração começa do zero.'));
+        + (interrompida ? `Guardado para a retomada: ${listaEtapasNta(retomavel)}. Clique em "↻ Retomar NTA" para continuar de onde parou, sem pagar essas etapas de novo.` : 'Nenhuma etapa ficou guardada: a próxima geração começa do zero.'));
       // registro para diagnóstico (sem a chave de API e sem o texto dos documentos)
       const falha = { em: new Date().toISOString(), chave: destino.chave, materia: `${it.sigla} ${it.numero}/${it.ano}`, por: cfg.nomeUsuario || 'equipe', provedor: pid, modelo: esc.modelo,
         etapa: etapaFalha, erro: String(e.message || e).slice(0, 2000), minutos, retomavel, chamadas: JSON.stringify(chamadas).slice(0, 60000) };
