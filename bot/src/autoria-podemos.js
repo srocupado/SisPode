@@ -81,4 +81,4 @@ async function condicaoDoItem(it) {
   return textoCondicao({ autor, relator });
 }
 
-module.exports = { condicaoDoItem, textoCondicao, autorPrincipal, _limpar: () => { _bancada = null; } };
+module.exports = { condicaoDoItem, textoCondicao, autorPrincipal, bancada, _limpar: () => { _bancada = null; } };

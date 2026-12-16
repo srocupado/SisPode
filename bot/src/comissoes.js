@@ -593,4 +593,5 @@ async function varrerComissoesPartido(dataTexto, { partido = null, deputado = nu
 module.exports = {
   consultarPauta, listarReunioesDeliberativas, varrerComissoesPartido,
   parseData, resolverComissao, ensureComissoes, ensureDeputados, secaoComissaoPortal, apiForaRecente, siglaDaComissao,   // exportados p/ teste
+  apiGet, eventosDoDia, extrairVoto, hojeBRIso, addDias, brData,   // usados pelo acompanhamento das votações (vigia-comissoes.js)
 };
