@@ -33,6 +33,7 @@ const { consultarPauta, listarReunioesDeliberativas, varrerComissoesPartido } = 
 const { resumoOradoresDaData } = require('./src/oradores');
 const { faltamVotar, formatarFaltantes, formatarFaltantesTexto } = require('./src/faltamvotar');
 const CELULARES = require('./src/celulares');
+const VIGIA_COMISSOES = require('./src/vigia-comissoes');
 const { montarFicha, formatarFatos, resumirFicha } = require('./src/materia');
 const { abrirAta, ataAberta, anotar, apagarNota, descartarAta, fecharAta, ultimaAtaFechada, listarNotas, gerarMensagem, diaBR: diaBRAta, horaBR: horaBRAta } = require('./src/ata');
 const { aplicarUpdate, statusUpdate } = require('./src/autoupdate');
@@ -93,6 +94,7 @@ const TEXTO_AJUDA =
   '/votacao [dd/mm/aaaa] — votações nominais do Plenário; gera a IMAGEM do placar da bancada\n' +
   '/quorum — presença AO VIVO no Plenário (painel público do app Infoleg)\n' +
   '/oradores [dd/mm/aaaa] [filtro] — quem falou/foi chamado/aguarda para falar na sessão, por lista (Breves, Lideranças, Discussão/Encaminhamento). Ex.: /oradores · /oradores 15/07/2026 · /oradores breves\n' +
+  '/grupocomissoes — (admin, no grupo) esse grupo passa a receber o mapa das comissões (seg., ter. e qua., 14h) e o acompanhamento das votações dos projetos do Podemos (ter., qua. e qui.); /grupocomissoes sair desliga\n' +
   '/celulares — (admin, privado) cadastra os celulares da bancada, que saem ao lado do nome na lista de quem falta votar; /celular Nome número corrige um\n' +
   '/faltamvotar — na votação NOMINAL aberta, quem do Podemos ainda não votou. Admin: /faltamvotar auto on|off — acompanhamento automático: desde a abertura da votação, uma mensagem no grupo com quem do Podemos falta, atualizada a cada 5 segundos\n' +
   '/regimento <artigo|dúvida> (ou /ri) — texto VIGENTE do Regimento Interno. Ex.: /ri 95 · /ri verificação de votação · /ri quantas assinaturas para CPI\n' +
@@ -1988,6 +1990,24 @@ bot.command('celulares', async ctx => {
   L.push('Veja a lista com /celulares.');
   return ctx.reply(L.join('\n\n'));
 });
+// Grupo das comissões (16/12/2026): o mapa da véspera e o acompanhamento das votações (src/vigia-comissoes.js).
+bot.command('grupocomissoes', async ctx => {
+  if (String(ctx.from?.id) !== String(ADMIN_USER_ID)) return ctx.reply('Só o administrador define o grupo das comissões.');
+  const atual = VIGIA_COMISSOES.grupoComissoes(DADOS_DIR);
+  if (ctx.chat.type === 'private') {
+    return ctx.reply(atual
+      ? `O grupo das comissões está definido (ID ${atual}). Para trocar, mande /grupocomissoes no grupo novo; para desligar, /grupocomissoes sair no grupo.`
+      : 'Nenhum grupo das comissões definido. Adicione o bot ao grupo e mande /grupocomissoes lá dentro.');
+  }
+  if (/^sair$/i.test(String(ctx.match || '').trim())) {
+    if (String(atual) === String(ctx.chat.id)) VIGIA_COMISSOES.definirGrupo(DADOS_DIR, null);
+    return ctx.reply('Este grupo deixa de receber o mapa e o acompanhamento das comissões.');
+  }
+  VIGIA_COMISSOES.definirGrupo(DADOS_DIR, ctx.chat.id);
+  return ctx.reply('✅ Este grupo passa a receber o mapa das reuniões deliberativas das comissões (segunda, terça e quarta, às 14h, com os projetos do Podemos do dia seguinte) e o acompanhamento das votações (terça, quarta e quinta, a partir das 8h).'
+    + (atual && String(atual) !== String(ctx.chat.id) ? ' O grupo anterior deixa de receber.' : ''));
+});
+
 bot.command('celular', async ctx => {
   const bloqueio = soAdminNoPrivado(ctx);
   if (bloqueio) return ctx.reply(bloqueio);
@@ -2928,6 +2948,14 @@ if (MONITOR_ATIVO) {
   console.log('Monitor de sessão desativado (MONITOR_ATIVO=0).');
 }
 
+// ---------- Acompanhamento das votações nas comissões (grupo próprio, /grupocomissoes) ----------
+VIGIA_COMISSOES.iniciarVigiaComissoes({
+  dir: DADOS_DIR,
+  // sem grupo definido, nada sai (nem no ensaio); no ensaio, sai para o administrador
+  destino: () => { const g = VIGIA_COMISSOES.grupoComissoes(DADOS_DIR); return g ? (MONITOR_ENSAIO ? ADMIN_USER_ID : g) : null; },
+  enviar: (chat, texto) => enviarLongo(bot.api, chat, texto),
+});
+
 // (Receptor de PUSH do Plenário via OneSignal: REMOVIDO em 16/07/2026. Nunca
 // entregou um sinal utilizável ao vivo e custava um Chromium permanente. Todo o
 // tempo real hoje vem das APIs públicas cosev/ws-plenario — ver plenariocosev.js
@@ -3003,6 +3031,7 @@ const MENU_ADMIN = [...MENU_COMANDOS, MENU_REVISAR,
   { command: 'chavesauto', description: 'Chaves de IA que se revezam nas notas do modo automático' },
   { command: 'mpdestinos', description: 'Quem recebe os avisos e as notas de Medida Provisória' },
   { command: 'celulares', description: 'Celulares da bancada (saem na lista de quem falta votar)' },
+  { command: 'grupocomissoes', description: 'Grupo do mapa e do acompanhamento das votações nas comissões (admin)' },
   { command: 'update', description: 'Atualizar o bot pelo GitHub (main) e reiniciar' }];
 
 // Define o menu do "/" no privado de UM usuário conforme o papel dele. Escopo
