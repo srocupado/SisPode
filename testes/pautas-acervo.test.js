@@ -70,7 +70,7 @@ for (const arq of casos) {
 }
 
 console.log('\n== título do recurso ==');
-const titulo = new Function('tipoLabel', `${trecho(/function tituloVotacao\([\s\S]*?\n}/)}; return tituloVotacao;`)(sg => ({ PL: 'PL', REQ: 'REQ' }[sg] || sg));
+const titulo = new Function('tipoLabel', `const rotuloProjetoVotado = it => tipoLabel(it.sigla) + ' ' + it.numero + '/' + it.ano; ${trecho(/function tituloVotacao\([\s\S]*?\n}/)}; return tituloVotacao;`)(sg => ({ PL: 'PL', REQ: 'REQ' }[sg] || sg));
 ok(titulo({ tipoCategoria: 'requerimento', sigla: 'REC', numero: '68', ano: '2019', projetoUrgenciado: { sigla: 'PL', numero: '2334', ano: '2019' } }) === 'Recurso 68/2019 (PL 2334/2019)', 'recurso com o projeto recorrido: "Recurso 68/2019 (PL 2334/2019)", não "Urgência ao PL…"');
 ok(titulo({ tipoCategoria: 'requerimento', sigla: 'REC', numero: '19', ano: '2022' }) === 'Recurso 19/2022', 'recurso sem projeto vinculado: só o recurso');
 ok(titulo({ tipoCategoria: 'requerimento', sigla: 'REQ', numero: '1', ano: '2026', projetoUrgenciado: { sigla: 'PL', numero: '9', ano: '2026' } }) === 'Urgência ao PL 9/2026', 'requerimento de urgência segue como antes');

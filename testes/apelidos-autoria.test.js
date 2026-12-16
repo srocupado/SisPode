@@ -21,6 +21,10 @@ const P = new Function('state', `
   ${trecho(/function _ehDeputada\([\s\S]*?\n\}/)}
   ${trecho(/function autorPrincipalPodemos\([\s\S]*?\n\}/)}
   ${trecho(/function condicaoPodemosNoTitulo\([\s\S]*?\n\}/)}
+  const ehMPV = it => it.sigla === 'MPV';
+  ${trecho(/function _podeTerRetornoSenado\(it\) \{[\s\S]*?\n\}/)}
+  ${trecho(/function especieRetornoSenado\(it\) \{[\s\S]*?\n\}/)}
+  ${trecho(/function rotuloProjetoVotado\(it\) \{[\s\S]*?\n\}/)}
   ${trecho(/function tituloVotacao\(it\) \{[\s\S]*?\n\}/)}
   ${trecho(/function montarMensagemApelidos\(\) \{[\s\S]*?\n\}/)}
   return { condicaoPodemosNoTitulo, montarMensagemApelidos };`)(state);

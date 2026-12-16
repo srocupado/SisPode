@@ -41,6 +41,7 @@
 
 const PORTAL = require('./comissoes-portal');
 const AUTORIA = require('./autoria-podemos');
+const RETORNO = require('./retorno-senado');
 const { fbGet, fbPatch } = require('./firebase');
 const { carregarAnaliseMaisRecente } = require('./perguntar');
 const { pautaAtualImportada } = require('./pauta');
@@ -211,7 +212,9 @@ function itensDaApi(dados) {
 
 /** "O que será votado (apelido)" — o mesmo título do índice da extensão. */
 function linhaItem(it, apelido, n) {
-  const oQue = it.alvo ? `Urgência ao ${ref(it.alvo.sigla, it.alvo.numero, it.alvo.ano)}` : ref(it.sigla, it.numero, it.ano);
+  // it.retorno: "Emenda do Senado Federal" quando o projeto voltou do Senado (retorno-senado.js, 15/12/2026)
+  const oQue = it.alvo ? `Urgência ao ${ref(it.alvo.sigla, it.alvo.numero, it.alvo.ano)}`
+    : `${it.retorno ? `${it.retorno} ao ` : ''}${ref(it.sigla, it.numero, it.ano)}`;
   // it.condicao: ", DE AUTORIA DO DEP. X" / ", RELATADO PELO DEP. Y" (autoria-podemos.js, 14/12/2026)
   return `${n}. ${oQue}${it.condicao || ''}${apelido ? ` (${apelido})` : ''}`;
 }
@@ -359,6 +362,7 @@ async function linhasDaPauta(itens, opts) {
   const [aps] = await Promise.all([
     Promise.all(itens.map(it => apelidoDoItem(it, opts))),
     Promise.all(itens.map(async it => { if (it.condicao === undefined) it.condicao = await (opts && opts.condicao || AUTORIA.condicaoDoItem)(it).catch(() => ''); })),
+    Promise.all(itens.map(async it => { if (it.retorno === undefined) it.retorno = await (opts && opts.retorno || RETORNO.especieDoItem)(it).catch(() => ''); })),
   ]);
   return itens.map((it, i) => linhaItem(it, aps[i], i + 1));
 }
