@@ -74,6 +74,27 @@ ok(R.tituloVotacao({ tipoCategoria: 'projeto', sigla: 'MPV', numero: '1393', ano
   ok(/async function prepararApelidos\(itens\) \{[\s\S]{0,300}await prepararRetornoSenado\(itens\)/.test(src), 'prepararApelidos apura o retorno antes (vale para copiar, PDF, Word e o bot)');
   ok(/▪️ Item \$\{it\.ordem \?\? '–'\}\. \$\{it\.tipoCategoria === 'projeto' \? rotuloProjetoVotado\(it\)/.test(src), 'mensagem dos itens do Podemos usa o mesmo rótulo');
 
+  console.log('\n== bot: anúncio da convocação ==');
+  const B = require(path.join(RAIZ, 'bot', 'src', 'retorno-senado.js'));
+  const C = require(path.join(RAIZ, 'bot', 'src', 'convocacao.js'));
+  const corpo = f => f.toString().replace(/\s+/g, ' ');
+  ok(corpo(B.retornoSenadoDeTramitacoes) === corpo(new Function(`${fn('retornoSenadoDeTramitacoes')}; return retornoSenadoDeTramitacoes;`)()), 'a regra do bot é cópia idêntica da do painel');
+  global.fetch = async url => {
+    url = String(url);
+    const json = o => ({ ok: true, status: 200, json: async () => o });
+    if (/proposicoes\?siglaTipo=PL&numero=6461&ano=2019/.test(url)) return json({ dados: [{ id: 2234260 }] });
+    if (/proposicoes\?siglaTipo=PL&numero=2500&ano=2025/.test(url)) return json({ dados: [{ id: 2515664 }] });
+    if (/proposicoes\/2234260\/tramitacoes/.test(url)) return json({ dados: fix('pl-6461-2019') });
+    if (/proposicoes\/2515664\/tramitacoes/.test(url)) return json({ dados: fix('pl-2500-2025') });
+    return { ok: false, status: 503, json: async () => ({}) };
+  };
+  ok(await B.especieDoItem({ sigla: 'PL', numero: '6461', ano: '2019' }) === 'Emenda do Senado Federal', 'bot: PL 6461/2019 → Emenda do Senado Federal');
+  ok(await B.especieDoItem({ sigla: 'PL', numero: '2500', ano: '2025' }) === '', 'bot: PL 2500/2025 → nada');
+  ok(await B.especieDoItem({ sigla: 'PL', numero: '7', ano: '2026' }) === '', 'bot: Câmara fora → nada (o anúncio sai como antes)');
+  ok(await B.especieDoItem({ sigla: 'REQ', numero: '1', ano: '2026', alvo: { sigla: 'PL', numero: '6461', ano: '2019' } }) === '', 'bot: urgência segue "Urgência ao PL …"');
+  ok(C.linhaItem({ sigla: 'PL', numero: '6461', ano: '2019', retorno: 'Emenda do Senado Federal', condicao: '' }, 'Estatuto do Aprendiz', 8) === '8. Emenda do Senado Federal ao PL 6461/2019 (Estatuto do Aprendiz)', 'linha do anúncio');
+  ok(C.linhaItem({ sigla: 'PL', numero: '1', ano: '2026', retorno: '' }, 'X', 1) === '1. PL 1/2026 (X)', 'sem retorno: como antes');
+
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
 })();
