@@ -6637,6 +6637,70 @@ function _alvoItem(it) {
   return (it.tipoCategoria === 'requerimento' && it.projetoUrgenciado) ? it.projetoUrgenciado : it;
 }
 
+// ---------- Retorno do Senado no título ----------
+// Projeto que voltou do Senado com emenda(s) ou substitutivo: o que o Plenário vota é a matéria do Senado, não o
+// projeto — o título diz "Emenda do Senado Federal ao PL 6461/2019" (pedido da equipe, 15/12/2026). A pauta da
+// API não marca esse caso (o item vem só como "PL 6461/2019"); a fonte é a tramitação: depois da última ida ao
+// Senado, o ofício "o Senado Federal aprovou, em revisão e com emenda(s) | nos termos do substitutivo" ou a
+// "Apresentação de EMS". Matéria que já foi à sanção depois disso não conta.
+function retornoSenadoDeTramitacoes(trs) {
+  const lista = [...(trs || [])].sort((a, b) => (a.sequencia ?? 0) - (b.sequencia ?? 0));
+  const txt = t => `${t.descricaoTramitacao || ''} ${t.despacho || ''}`.replace(/\s+/g, ' ');
+  let ida = -1;
+  lista.forEach((t, i) => { if (/vai ao Senado Federal|Remessa ao Senado Federal/i.test(txt(t))) ida = i; });
+  let ret = null;
+  for (const t of lista.slice(ida + 1)) {
+    const s = txt(t);
+    if (/(remessa|vai)\s+à\s+sanção|transformad[oa]\s+n[oa]\s+(lei|norma)/i.test(s)) { ret = null; continue; }
+    const of = s.match(/Senado Federal aprovou,?\s*(.{0,120}?),?\s+o\s+Projeto/i);
+    if (of) {
+      const termos = of[1];
+      const especie = /substitutivo/i.test(termos) ? 'Substitutivo do Senado Federal'
+        : /emendas\b/i.test(termos) ? 'Emendas do Senado Federal'
+        : /emenda\b/i.test(termos) ? 'Emenda do Senado Federal' : null;
+      if (especie) { ret = { especie, data: String(t.dataHora || '').slice(0, 10) }; continue; }
+    }
+    if (!ret && /Apresentação d[ae]\s+(a\s+)?(EMS\b|Emenda\/Substitutivo do Senado)/i.test(s)) {
+      ret = { especie: 'Emendas do Senado Federal', data: String(t.dataHora || '').slice(0, 10) };
+    }
+  }
+  return ret;
+}
+
+// Itens de projeto que podem ter voltado do Senado (MPV e PEC seguem rito próprio).
+function _podeTerRetornoSenado(it) {
+  return it && it.tipoCategoria === 'projeto' && !it.textoProprio && !ehMPV(it) && it.sigla !== 'PEC';
+}
+
+// Apura (uma vez por item; a falha não fica em cache) o retorno do Senado dos projetos da lista. Roda antes de
+// montar qualquer mensagem ou exportação (chamada por prepararApelidos), inclusive nos itens ainda sem nota.
+async function prepararRetornoSenado(itens) {
+  const pend = (itens || []).filter(it => _podeTerRetornoSenado(it) && it.enriquecimento?.idProposicao && it.enriquecimento.retornoSenado === undefined);
+  await Promise.all(pend.map(async it => {
+    try {
+      const trs = (await fetchJsonCamara(`${API_BASE}/proposicoes/${it.enriquecimento.idProposicao}/tramitacoes`)).dados || [];
+      it.enriquecimento.retornoSenado = retornoSenadoDeTramitacoes(trs);
+    } catch (e) { console.warn(`Retorno do Senado não apurado para ${it.chave}:`, e.message); }
+  }));
+}
+
+// "Emenda do Senado Federal" / "Emendas …" / "Substitutivo …" quando o item é a votação da matéria do Senado.
+// Sem a tramitação apurada, a EMS achada ao gerar a nota (página de emendas) também vale.
+function especieRetornoSenado(it) {
+  if (!_podeTerRetornoSenado(it)) return null;
+  const enr = it.enriquecimento || {};
+  if (enr.retornoSenado) return enr.retornoSenado.especie;
+  if (enr.retornoSenado === undefined && enr.emendasSenado?.ems) return 'Emendas do Senado Federal';
+  return null;
+}
+
+// "PL 6461/2019" ou, no retorno do Senado, "Emenda do Senado Federal ao PL 6461/2019".
+function rotuloProjetoVotado(it) {
+  const base = `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
+  const esp = especieRetornoSenado(it);
+  return esp ? `${esp} ao ${base}` : base;
+}
+
 // "O que será votado" — sem apelido.
 function tituloVotacao(it) {
   if (it.tipoCategoria === 'requerimento') {
@@ -6645,7 +6709,7 @@ function tituloVotacao(it) {
     return a ? `Urgência ao ${tipoLabel(a.sigla)} ${a.numero}/${a.ano}` : 'Requerimento de urgência';
   }
   if (it.tipoCategoria === 'redacao_final') return `Redação Final do ${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
-  return `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
+  return rotuloProjetoVotado(it);
 }
 
 // Título completo: "o que será votado (apelido)". O apelido vem da geração da
@@ -6805,6 +6869,9 @@ function completarApelidoFaltante(it) {
 // Garante it.apelido para todos os itens: gera por IA quando há chave; senão usa
 // o apelido de reserva da ementa. Cacheia em it.apelido para a sessão.
 async function prepararApelidos(itens) {
+  // O título de cada item ("Emenda do Senado Federal ao PL …") depende do retorno do Senado: apurado aqui, que
+  // roda antes de toda mensagem e exportação (extensão e bot).
+  try { await prepararRetornoSenado(itens); } catch (_) {}
   // Reaproveita o apelido já gerado com a nota (salvo em it.analise.apelido) —
   // não refaz chamada para esses itens.
   for (const it of itens) if (!it.apelido && it.analise?.apelido) it.apelido = it.analise.apelido;
@@ -7008,7 +7075,7 @@ function montarMensagemPropPartido() {
     const apelido = (it.apelido || it.analise?.apelido || apelidoFallback(it) || '').trim();
     const apSuf = apelido ? ` (${apelido})` : '';
     linhas.push('');
-    linhas.push(`${b(`▪️ Item ${it.ordem ?? '–'}. ${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`)}${apSuf}`);
+    linhas.push(`${b(`▪️ Item ${it.ordem ?? '–'}. ${it.tipoCategoria === 'projeto' ? rotuloProjetoVotado(it) : `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`}`)}${apSuf}`);
     for (const l of autoriaMsg(it)) linhas.push(b(l));
     if (relatoriaPodemos(it) && it.relator?.nome) linhas.push(b(`Relatoria: ${it.relator.nome.replace(/\s+/g, ' ').trim()}`));
     const aps = apensadosPodemosNaMensagem(it);
