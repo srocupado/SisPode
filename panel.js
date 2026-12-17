@@ -934,6 +934,25 @@ async function atualizarDestaques() {
 }
 
 // ---------- RENDERIZAÇÃO ----------
+// Lista lateral pela urgência (17/12/2026; pedido da equipe, "na hora H"): no topo, os itens com destaque ATIVO —
+// vermelho enquanto houver destaque ativo sem explicação e orientação, verde quando todos estão feitos —; abaixo, em
+// cinza, os itens sem destaque ou com todos inativos (retirados, prejudicados, votados). Dentro de cada grupo, a ordem
+// da pauta. Feito = explicação e orientação preenchidas.
+function destaqueFeito(d) {
+  return !!(String(d?.explicacao || '').trim() && String(d?.orientacao || '').trim());
+}
+function estadoDestaquesItem(p) {
+  const ativos = (Array.isArray(p?.destaques) ? p.destaques : []).filter(d => d.ativo);
+  const feitos = ativos.filter(destaqueFeito).length;
+  return { ativos: ativos.length, feitos, estado: !ativos.length ? 'sem' : feitos === ativos.length ? 'pronto' : 'pendente' };
+}
+/** Ordem da lista: itens com destaque ativo primeiro, os demais depois — cada grupo na ordem da pauta. */
+function ordenarProposicoesPorDestaque(props) {
+  const com = [], sem = [];
+  for (const p of props) (estadoDestaquesItem(p).ativos ? com : sem).push(p);
+  return { com, sem };
+}
+
 function renderizarProposicoesSidebar() {
   const lista    = document.getElementById('lista-proposicoes');
   const busca    = document.getElementById('busca-wrapper');
@@ -966,11 +985,15 @@ function renderizarProposicoesSidebar() {
     return;
   }
 
-  lista.innerHTML = filtradas.map(p => {
+  const { com, sem } = ordenarProposicoesPorDestaque(filtradas);
+  const linha = p => {
     const dests    = Array.isArray(p.destaques) ? p.destaques : [];
-    const nAtivos  = dests.filter(d => d.ativo).length;
     const nTotal   = dests.length;
-    const contagem = nTotal > 0 ? `${nAtivos}/${nTotal}` : (p.idCamara ? '–' : '?');
+    const st       = estadoDestaquesItem(p);
+    const contagem = st.ativos ? `${st.feitos}/${st.ativos} feitos` : nTotal > 0 ? `0/${nTotal}` : (p.idCamara ? '–' : '?');
+    const dica     = st.estado === 'pendente' ? `${st.ativos - st.feitos} destaque(s) ativo(s) sem explicação e orientação`
+                   : st.estado === 'pronto' ? 'Todos os destaques ativos estão feitos (explicação e orientação)'
+                   : nTotal ? 'Nenhum destaque ativo (retirados, prejudicados ou já votados)' : 'Sem destaques';
 
     // Ementa da API; se ainda não veio, usa a ementa extraída do PDF; só então
     // "Carregando…". Evita o estado "Carregando…" eterno quando a API não acha.
@@ -982,12 +1005,15 @@ function renderizarProposicoesSidebar() {
       : '';
 
     return `
-    <div class="prop-item ${app.proposicaoAtiva?.chave === p.chave ? 'active' : ''}" data-chave="${p.chave}">
+    <div class="prop-item prop-${st.estado} ${app.proposicaoAtiva?.chave === p.chave ? 'active' : ''}" data-chave="${p.chave}" title="${dica}">
       <span class="prop-item-badge">${p.chave}</span>${rfTag}
       <span class="prop-item-nome">${ementa}</span>
       <span class="prop-item-count">${contagem}</span>
     </div>`;
-  }).join('');
+  };
+  lista.innerHTML = com.map(linha).join('')
+    + (com.length && sem.length ? '<div class="prop-separador">Sem destaque ativo</div>' : '')
+    + sem.map(linha).join('');
 }
 
 // Destaca visualmente o termo buscado no texto
@@ -3163,6 +3189,8 @@ async function fbSalvarDestaque(sessao, prop, d) {
 
 /** Salva localmente + PATCH granular do destaque no Firebase. */
 async function salvarDestaque(sessao, prop, d) {
+  // a cor e a posição do item na lista lateral acompanham o destaque feito (explicação e orientação)
+  try { if (sessao === app.sessaoAtual) renderizarProposicoesSidebar(); } catch (_) {}
   await salvarSessaoLocal(sessao);
   try {
     await fbSalvarDestaque(sessao, prop, d);
