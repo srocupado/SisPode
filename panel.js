@@ -675,8 +675,12 @@ async function carregarSessao(sessao) {
   mostrarTela('tela-destaques');
   renderizarProposicoesSidebar();
   mostrarToast('Sessão carregada. Buscando dados das proposições...', 'sucesso');
+  // contagem da conferência de destaques já visível; a 1ª rodada pega os itens que já têm id da Câmara
+  reiniciarTimerDestaques({ logo: true });
 
   await carregarMetadadosProposicoes();
+  // itens que só agora ganharam id da Câmara e ainda não foram conferidos: rodada logo (ou logo após a atual)
+  if (app.sessaoAtual === sessao && alvosConferencia(sessao).some(p => !p.ultimaSync)) app.proximaConferencia = Date.now();
   await carregarHistorico();
 
   // Iniciar sincronização automática com Firebase (a cada 20s)
@@ -966,8 +970,9 @@ async function atualizarDestaques() {
 // para um item que já tinha destaques é tratada como falha da Câmara e não muda nada.
 const INTERVALO_DESTAQUES_MS = 2 * 60e3;   // padrão (120 s)
 // Tempo configurável no campo ao lado do botão (17/12/2026): por pessoa, salvo em app.config (chrome.storage);
-// 0 desliga o automático; fora disso, entre 30 s (uma rodada de ~45 itens leva 15–25 s) e 600 s.
-const INTERVALO_DESTAQUES_MIN_S = 30, INTERVALO_DESTAQUES_MAX_S = 600;
+// 0 desliga o automático; fora disso, entre 10 s e 600 s. O tempo conta a partir do FIM da rodada anterior (uma rodada
+// de ~45 itens leva 15–25 s), então rodadas nunca se sobrepõem, mesmo com 10 s.
+const INTERVALO_DESTAQUES_MIN_S = 10, INTERVALO_DESTAQUES_MAX_S = 600;
 function normalizarIntervaloDestaquesSeg(v) {
   if (v === '' || v == null) return INTERVALO_DESTAQUES_MS / 1000;
   const n = Math.round(Number(String(v).replace(',', '.')));
@@ -980,14 +985,24 @@ function textoIntervaloDestaques() {
   const seg = intervaloDestaquesSeg();
   return seg ? `a cada ${seg} s` : 'automático desligado';
 }
-/** (Re)liga o timer da conferência com o tempo configurado; `logo` = uma rodada 3 s depois (ao abrir a sessão). */
+/**
+ * Contagem regressiva da conferência (17/12/2026): um relógio de 1 s mostra "Próxima conferência em m:ss" e dispara
+ * a rodada no zero. A próxima conta do FIM da rodada (atualizarDestaquesDeTodos). `logo` = primeira rodada em 3 s.
+ * Ligado já ao abrir a sessão — antes, só depois de buscar ementa e autor de todos os itens (~30 s sem nada na tela).
+ */
 function reiniciarTimerDestaques({ logo = false } = {}) {
-  if (app.destaquesTimer) { clearInterval(app.destaquesTimer); app.destaquesTimer = null; }
   if (app.destaquesTimeout) { clearTimeout(app.destaquesTimeout); app.destaquesTimeout = null; }
   const seg = intervaloDestaquesSeg();
-  if (!seg) return;
-  app.destaquesTimer = setInterval(tiqueDestaquesAutomatico, seg * 1000);
-  if (logo) app.destaquesTimeout = setTimeout(tiqueDestaquesAutomatico, 3000);
+  app.proximaConferencia = Date.now() + (logo ? 3000 : seg * 1000);
+  if (!app.destaquesTimer) app.destaquesTimer = setInterval(tiqueDestaquesAutomatico, 1000);
+  tiqueDestaquesAutomatico();
+}
+function textoContagem(restanteMs) {
+  const t = Math.max(0, Math.ceil(restanteMs / 1000));
+  const mmss = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+  const hh = _ultimaConferenciaTodos
+    ? _ultimaConferenciaTodos.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+  return `Próxima conferência na Câmara em ${mmss}` + (hh ? ` · última às ${hh}` : '');
 }
 /** Campo "a cada [N] s": normaliza, salva na configuração da pessoa e religa o timer na hora. */
 async function mudarIntervaloDestaques(valor) {
@@ -996,8 +1011,8 @@ async function mudarIntervaloDestaques(valor) {
   const campo = document.getElementById('dest-auto-seg');
   if (campo) campo.value = seg;
   try { await new Promise(r => chrome.storage.local.set({ config: app.config }, r)); } catch (_) {}
-  if (app.syncTimer) reiniciarTimerDestaques();
-  mostrarEstadoConferencia(textoConferencia(), _atualizandoTodos);
+  if (app.destaquesTimer) reiniciarTimerDestaques();   // já mostra a nova contagem
+  else mostrarEstadoConferencia(textoConferencia(), _atualizandoTodos);
   mostrarToast(seg ? `Destaques conferidos na Câmara a cada ${seg} s.` : 'Atualização automática desligada; use "Atualizar todos".', 'sucesso');
 }
 function textoConferencia() {
@@ -1141,13 +1156,20 @@ async function atualizarDestaquesDeTodos({ manual = false } = {}) {
     return null;
   } finally {
     _atualizandoTodos = false;
+    app.proximaConferencia = Date.now() + intervaloDestaquesSeg() * 1000;   // conta do fim da rodada
     mostrarEstadoConferencia(textoConferencia(), false);
+    if (app.destaquesTimer) tiqueDestaquesAutomatico();
   }
 }
 
 /** Tique dos 2 minutos: só com a aba visível e sessão recente. */
 function tiqueDestaquesAutomatico() {
-  if (!app.sessaoAtual || document.hidden || !sessaoRecente(app.sessaoAtual) || !intervaloDestaquesSeg()) return;
+  if (!app.sessaoAtual || _atualizandoTodos) return;   // em rodada, o texto é o "Conferindo… n/N"
+  if (!intervaloDestaquesSeg()) return mostrarEstadoConferencia(textoConferencia(), false);
+  if (!sessaoRecente(app.sessaoAtual)) return mostrarEstadoConferencia('Sessão antiga: conferência na Câmara só pelo botão', false);
+  const restante = (app.proximaConferencia || 0) - Date.now();
+  if (restante > 0) return mostrarEstadoConferencia(textoContagem(restante), false);
+  if (document.hidden) return;   // aba escondida: espera no zero e confere ao voltar
   atualizarDestaquesDeTodos();
 }
 
@@ -3739,8 +3761,8 @@ function iniciarSyncAutomatico() {
       atualizarStatusSync('offline');
     }
   }, 20000); // a cada 20 segundos
-  // destaques da Câmara: no tempo configurado (padrão 120 s), e uma vez logo ao abrir
-  reiniciarTimerDestaques({ logo: true });
+  // destaques da Câmara: a contagem já foi ligada ao abrir a sessão (carregarSessao); ao voltar da home, religa
+  if (!app.destaquesTimer) reiniciarTimerDestaques({ logo: true });
 }
 
 function pararSyncAutomatico() {
