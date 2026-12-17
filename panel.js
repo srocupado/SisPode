@@ -1910,6 +1910,24 @@ async function buscarTextoEmenda(d, prop) {
                 '| pl_orig=', isDVSPLOriginal, '| pref_senado=', isDestaquePreferencia,
                 '| ref=', referenciaLeg);
 
+    // ── CASO MPV-SENADO: a MPV voltou do Senado com emenda(s) ao PLV (17/12/2026, MPV 1393/2026) ──
+    // Nesta fase o Plenário vota SÓ as emendas do Senado; o restante do PLV já foi decidido. Todo destaque da MPV é
+    // sobre elas — buscar "a emenda nº N" no acervo da Comissão Mista daria a emenda de um parlamentar, votada na
+    // primeira passagem pela Câmara. O documento é a EMS (Câmara, relacionadas da MPV).
+    if (String(prop.sigla || '').toUpperCase() === 'MPV' && typeof resolverDocumentosMPV === 'function') {
+      let r = null;
+      try { r = await resolverDocumentosMPV({ idCamara: prop.idCamara, sigla: prop.sigla, numero: prop.numero, ano: prop.ano, chave: prop.chave }); }
+      catch (e) { console.warn('[IA] MPV: resolução dos documentos falhou:', e.message); }
+      if (r && r.ems) {
+        console.log(`[IA] Caso MPV-Senado: a MPV voltou do Senado — destaque sobre a ${r.ems.rotulo} (${r.ems.url})`);
+        const info = await buscarDocumento(r.ems.url, { tipo: 'emenda', emendaSenado: true, emsRotulo: r.ems.rotulo, especie: r.ems.especie || '',
+          plvRotulo: r.plv?.rotulo || '', autografoUrl: r.autografoCamara?.url || '', numArtigo, numInciso, numPar, referenciaLeg });
+        if (info) return info;
+        console.warn(`[IA] Caso MPV-Senado: o PDF da ${r.ems.rotulo} não pôde ser baixado — sem documento para analisar.`);
+        return null;   // não cair nas emendas da Comissão Mista: seria o documento errado
+      }
+    }
+
     // ── CASO 0: Substitutivo/Emenda adotado por comissão ─────────────
     // Fluxo: prop_pareceres_substitutivos_votos → fichadetramitacao (adotado) → prop_mostrarintegra
     if (isSubstColegiado) {
@@ -2695,7 +2713,10 @@ function montarPrompt(d, prop, infoEmenda) {
   // Emenda de MPV vem do Senado com número e autoria resolvidos — vão no
   // rótulo, para a análise saber de QUEM é a emenda (inclusive se é do
   // Podemos) sem precisar adivinhar pelo PDF.
-  const autoriaDoc = infoEmenda?.autorEmenda
+  const autoriaDoc = infoEmenda?.emendaSenado
+    // emenda do Senado ao PLV (a MPV voltou do Senado): o rótulo diz o que está em votação
+    ? ` DO SENADO FEDERAL AO ${infoEmenda.plvRotulo || 'PLV'} (${infoEmenda.emsRotulo}) — a MPV voltou do Senado e a Câmara vota agora só esta(s) emenda(s): aprová-la(s) retira ou altera o que ela(s) dispõe(m) no PLV aprovado pela Câmara; rejeitá-la(s) mantém o texto da Câmara`
+    : infoEmenda?.autorEmenda
     ? ` Nº ${infoEmenda.numeroEmenda} — autoria: ${infoEmenda.autorEmenda}${infoEmenda.partidoEmenda ? ` (${infoEmenda.partidoEmenda})` : ''}${infoEmenda.fonte ? ` — fonte: ${infoEmenda.fonte}` : ''}${infoEmenda.ambiguidade ? ` — ATENÇÃO: ${infoEmenda.ambiguidade}` : ''}`
     : infoEmenda?.plv
       // PLV de MPV: o rótulo diz QUAL texto está sendo lido e, se a escolha
