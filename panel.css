@@ -2016,3 +2016,10 @@ body {
 .cn-empty { text-align: center; color: var(--text-dim); padding: 60px 20px; font-size: 14px; }
 
 :root { --sp-rev: "f4ae9448a321e1e97364ff634b802bb7953d8e2f1cc9d3bf4d0ae7d51f8b6494"; }
+
+/* Atualização automática dos destaques (17/12/2026) */
+.dest-auto-bar { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 0 8px 0; }
+.dest-auto-texto { font-size: 10px; color: var(--text-dim); line-height: 1.3; }
+.btn-atualizar-todos { flex-shrink: 0; font-size: 11px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--accent); cursor: pointer; }
+.btn-atualizar-todos:hover:not(:disabled) { opacity: .75; }
+.btn-atualizar-todos:disabled { cursor: default; opacity: .6; }
