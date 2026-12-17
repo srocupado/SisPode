@@ -501,6 +501,8 @@ function registrarEventos() {
   // Conferir na Câmara os destaques de todos os itens da sessão (17/12/2026)
   document.getElementById('btn-atualizar-todos')
     ?.addEventListener('click', () => atualizarDestaquesDeTodos({ manual: true }));
+  document.getElementById('dest-auto-seg')
+    ?.addEventListener('change', e => mudarIntervaloDestaques(e.target.value));
 
   // A home já foi renderizada no boot, antes destes registros — ver o comentário
   // no DOMContentLoaded. Não repetir aqui: duplicaria os listeners dos cards.
@@ -956,12 +958,53 @@ async function atualizarDestaques() {
 // ---------- ATUALIZAÇÃO AUTOMÁTICA DOS DESTAQUES (17/12/2026) ----------
 // Antes, a Câmara só era consultada ao abrir a proposição pela 1ª vez ou no botão "Atualizar Destaques": um PL que
 // ninguém abriu ficava embaixo, cinza, mesmo com destaque protocolado. Agora, com o módulo aberto, todos os itens da
-// sessão são conferidos a cada 2 minutos (e no botão "Atualizar todos"), um de cada vez.
+// sessão são conferidos a cada 2 minutos (tempo configurável, campo ao lado do botão) e no botão "Atualizar todos",
+// um de cada vez.
 // No Firebase vão só os campos que vêm da Câmara (situação, autoria, descrição…), caminho por caminho, num PATCH
 // só — nunca a sessão inteira —, para não apagar a explicação, os votos e a orientação que um colega acabou de
 // gravar. Destaque novo entra no fim da lista; o que sumiu da página fica inativo ("Não localizado"); página vazia
 // para um item que já tinha destaques é tratada como falha da Câmara e não muda nada.
-const INTERVALO_DESTAQUES_MS = 2 * 60e3;
+const INTERVALO_DESTAQUES_MS = 2 * 60e3;   // padrão (120 s)
+// Tempo configurável no campo ao lado do botão (17/12/2026): por pessoa, salvo em app.config (chrome.storage);
+// 0 desliga o automático; fora disso, entre 30 s (uma rodada de ~45 itens leva 15–25 s) e 600 s.
+const INTERVALO_DESTAQUES_MIN_S = 30, INTERVALO_DESTAQUES_MAX_S = 600;
+function normalizarIntervaloDestaquesSeg(v) {
+  if (v === '' || v == null) return INTERVALO_DESTAQUES_MS / 1000;
+  const n = Math.round(Number(String(v).replace(',', '.')));
+  if (!Number.isFinite(n)) return INTERVALO_DESTAQUES_MS / 1000;
+  if (n <= 0) return 0;
+  return Math.min(INTERVALO_DESTAQUES_MAX_S, Math.max(INTERVALO_DESTAQUES_MIN_S, n));
+}
+function intervaloDestaquesSeg() { return normalizarIntervaloDestaquesSeg(app.config?.intervaloDestaquesSeg); }
+function textoIntervaloDestaques() {
+  const seg = intervaloDestaquesSeg();
+  return seg ? `a cada ${seg} s` : 'automático desligado';
+}
+/** (Re)liga o timer da conferência com o tempo configurado; `logo` = uma rodada 3 s depois (ao abrir a sessão). */
+function reiniciarTimerDestaques({ logo = false } = {}) {
+  if (app.destaquesTimer) { clearInterval(app.destaquesTimer); app.destaquesTimer = null; }
+  if (app.destaquesTimeout) { clearTimeout(app.destaquesTimeout); app.destaquesTimeout = null; }
+  const seg = intervaloDestaquesSeg();
+  if (!seg) return;
+  app.destaquesTimer = setInterval(tiqueDestaquesAutomatico, seg * 1000);
+  if (logo) app.destaquesTimeout = setTimeout(tiqueDestaquesAutomatico, 3000);
+}
+/** Campo "a cada [N] s": normaliza, salva na configuração da pessoa e religa o timer na hora. */
+async function mudarIntervaloDestaques(valor) {
+  const seg = normalizarIntervaloDestaquesSeg(valor);
+  app.config.intervaloDestaquesSeg = seg;
+  const campo = document.getElementById('dest-auto-seg');
+  if (campo) campo.value = seg;
+  try { await new Promise(r => chrome.storage.local.set({ config: app.config }, r)); } catch (_) {}
+  if (app.syncTimer) reiniciarTimerDestaques();
+  mostrarEstadoConferencia(textoConferencia(), _atualizandoTodos);
+  mostrarToast(seg ? `Destaques conferidos na Câmara a cada ${seg} s.` : 'Atualização automática desligada; use "Atualizar todos".', 'sucesso');
+}
+function textoConferencia() {
+  const hh = _ultimaConferenciaTodos
+    ? _ultimaConferenciaTodos.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+  return hh ? `Destaques conferidos na Câmara às ${hh} (${textoIntervaloDestaques()})` : `Câmara: ${textoIntervaloDestaques()}`;
+}
 const CAMPOS_OFICIAIS_DESTAQUE = ['autoria', 'descricao', 'tipo', 'tituloLink', 'urlLink', 'situacao', 'ativo'];
 let _atualizandoTodos = false;
 let _ultimaConferenciaTodos = null;
@@ -1098,15 +1141,13 @@ async function atualizarDestaquesDeTodos({ manual = false } = {}) {
     return null;
   } finally {
     _atualizandoTodos = false;
-    const hh = _ultimaConferenciaTodos
-      ? _ultimaConferenciaTodos.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
-    mostrarEstadoConferencia(hh ? `Destaques conferidos na Câmara às ${hh} (a cada 2 min)` : '', false);
+    mostrarEstadoConferencia(textoConferencia(), false);
   }
 }
 
 /** Tique dos 2 minutos: só com a aba visível e sessão recente. */
 function tiqueDestaquesAutomatico() {
-  if (!app.sessaoAtual || document.hidden || !sessaoRecente(app.sessaoAtual)) return;
+  if (!app.sessaoAtual || document.hidden || !sessaoRecente(app.sessaoAtual) || !intervaloDestaquesSeg()) return;
   atualizarDestaquesDeTodos();
 }
 
@@ -1154,6 +1195,10 @@ function renderizarProposicoesSidebar() {
   addProp.style.display = 'block';
   const barra = document.getElementById('dest-auto-bar');
   if (barra) barra.style.display = 'flex';
+  const campoSeg = document.getElementById('dest-auto-seg');
+  if (campoSeg && document.activeElement !== campoSeg) campoSeg.value = intervaloDestaquesSeg();
+  const textoBarra = document.getElementById('dest-auto-texto');
+  if (textoBarra && !_atualizandoTodos) textoBarra.textContent = textoConferencia();
 
   // Filtrar pelo termo de busca
   const termo = app.buscaProposicoes;
@@ -3694,9 +3739,8 @@ function iniciarSyncAutomatico() {
       atualizarStatusSync('offline');
     }
   }, 20000); // a cada 20 segundos
-  // destaques da Câmara: a cada 2 minutos, e uma vez logo ao abrir
-  app.destaquesTimer = setInterval(tiqueDestaquesAutomatico, INTERVALO_DESTAQUES_MS);
-  app.destaquesTimeout = setTimeout(tiqueDestaquesAutomatico, 3000);
+  // destaques da Câmara: no tempo configurado (padrão 120 s), e uma vez logo ao abrir
+  reiniciarTimerDestaques({ logo: true });
 }
 
 function pararSyncAutomatico() {

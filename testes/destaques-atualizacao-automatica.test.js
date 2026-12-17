@@ -19,12 +19,15 @@ const fetchStub = async (url, op = {}) => {
   return { ok: true, json: async () => ({}) };
 };
 const ctx = {
-  app: { sessaoAtual: null, proposicaoAtiva: null },
+  app: { sessaoAtual: null, proposicaoAtiva: null, config: {} },
   document: { hidden: false, getElementById: () => null },
   toasts: [], locais: 0, renders: 0,
 };
-const F = new Function('ctx', 'fetch', 'camara', 'falhaCamara', `
+const timers = [];
+const F = new Function('ctx', 'fetch', 'camara', 'falhaCamara', 'timers', `
   const app = ctx.app, document = ctx.document, FIREBASE_URL = 'https://fb';
+  const chrome = { storage: { local: { set: (o, cb) => { ctx.gravado = JSON.parse(JSON.stringify(o)); cb && cb(); } } } };
+  const setInterval = (f, ms) => { timers.push(ms); return timers.length; }, clearInterval = () => {}, clearTimeout = () => {};
   let _opsSessaoEmVoo = 0;
   const buscarDestaques = async id => { if (falhaCamara.has(id)) throw new Error('HTTP 500'); return JSON.parse(JSON.stringify(camara[id] || [])); };
   const mostrarToast = (m, t) => ctx.toasts.push([t, m]);
@@ -37,9 +40,14 @@ const F = new Function('ctx', 'fetch', 'camara', 'falhaCamara', `
   ${trecho(/function fbProximaPosicao\(lista\) \{[\s\S]*?\n}/)}
   ${trecho(/const INTERVALO_DESTAQUES_MS[\s\S]*?\nfunction tiqueDestaquesAutomatico\(\) \{[\s\S]*?\n}/)}
   return { sessaoRecente, planoDestaquesOficiais, mesclarDestaquesOficiais, atualizarDestaquesDeTodos, INTERVALO_DESTAQUES_MS,
-           ops: () => _opsSessaoEmVoo };`)(ctx, fetchStub, camara, falhaCamara);
+           normalizarIntervaloDestaquesSeg, mudarIntervaloDestaques, reiniciarTimerDestaques, textoConferencia,
+           ops: () => _opsSessaoEmVoo };`)(ctx, fetchStub, camara, falhaCamara, timers);
 
-ok(F.INTERVALO_DESTAQUES_MS === 120000, 'intervalo de 2 minutos');
+ok(F.INTERVALO_DESTAQUES_MS === 120000, 'intervalo padrão de 2 minutos');
+const N = F.normalizarIntervaloDestaquesSeg;
+ok(N(undefined) === 120 && N('') === 120 && N('abc') === 120, 'sem configuração: 120 s');
+ok(N(0) === 0 && N(-5) === 0, '0 desliga o automático');
+ok(N(10) === 30 && N(45) === 45 && N('90') === 90 && N(5000) === 600 && N('60,4') === 60, 'entre 30 e 600 s (valor fora é ajustado)');
 const agora = new Date('2026-12-17T15:00:00Z');
 ok(F.sessaoRecente({ data: '2026-12-17T12:00:00.000Z' }, agora) && F.sessaoRecente({ data: '2026-12-15T12:00:00.000Z' }, agora)
    && !F.sessaoRecente({ data: '2026-12-10T12:00:00.000Z' }, agora), 'conferência automática só para sessão de hoje ou dos 2 dias anteriores');
@@ -103,9 +111,22 @@ remoto = [
   const p = F.atualizarDestaquesDeTodos(); ctx.app.sessaoAtual = outra; await p;
   ok(!chamadas.some(c => c.metodo === 'PATCH'), 'sessão trocada no meio da conferência: nada é gravado');
 
+  // tempo configurável
+  timers.length = 0; ctx.app.syncTimer = 1;
+  await F.mudarIntervaloDestaques('45');
+  ok(ctx.app.config.intervaloDestaquesSeg === 45 && ctx.gravado?.config?.intervaloDestaquesSeg === 45, 'campo: 45 s salvo na configuração da pessoa');
+  ok(timers[timers.length - 1] === 45000, 'timer religado na hora com o novo tempo');
+  ok(/a cada 45 s/.test(F.textoConferencia()), 'a lista mostra o tempo configurado');
+  timers.length = 0;
+  await F.mudarIntervaloDestaques('0');
+  ok(ctx.app.config.intervaloDestaquesSeg === 0 && timers.length === 0 && /automático desligado/.test(F.textoConferencia()), '0: automático desligado, sem timer (o botão continua)');
+  timers.length = 0; ctx.app.config.intervaloDestaquesSeg = 120; F.reiniciarTimerDestaques({ logo: true });
+  ok(timers[0] === 120000, 'padrão de volta: 120 s');
+
   // ligações
-  ok(/app\.destaquesTimer = setInterval\(tiqueDestaquesAutomatico, INTERVALO_DESTAQUES_MS\)/.test(src) && /clearInterval\(app\.destaquesTimer\)/.test(src), 'timer de 2 min liga com o sync e para ao voltar à home');
-  ok(/if \(!app\.sessaoAtual \|\| document\.hidden \|\| !sessaoRecente\(app\.sessaoAtual\)\) return;/.test(src), 'automático só com a aba visível e sessão recente');
+  ok(/reiniciarTimerDestaques\(\{ logo: true \}\)/.test(src) && /if \(app\.destaquesTimer\) \{ clearInterval\(app\.destaquesTimer\)/.test(src), 'timer liga com o sync e para ao voltar à home');
+  ok(/if \(!app\.sessaoAtual \|\| document\.hidden \|\| !sessaoRecente\(app\.sessaoAtual\) \|\| !intervaloDestaquesSeg\(\)\) return;/.test(src), 'automático só com a aba visível, sessão recente e tempo ligado');
+  ok(/id="dest-auto-seg"[^>]*min="0" max="600"/.test(html) && /getElementById\('dest-auto-seg'\)\s*\n?\s*\?\.addEventListener\('change', e => mudarIntervaloDestaques\(e\.target\.value\)\)/.test(src), 'campo de segundos ao lado do botão');
   ok(/id="btn-atualizar-todos"/.test(html) && /getElementById\('btn-atualizar-todos'\)\s*\n?\s*\?\.addEventListener\('click', \(\) => atualizarDestaquesDeTodos\(\{ manual: true \}\)\)/.test(src), 'botão "Atualizar todos" na lista lateral');
   console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
   process.exit(falhas ? 1 : 0);
