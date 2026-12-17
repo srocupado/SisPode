@@ -36,6 +36,7 @@ function banco({ falha = false } = {}) {
 }
 const montar = fetch => new Function('fetch', 'FIREBASE_URL', `
   ${trecho(/const _destaquesSinc = [^\n]+/)}
+  ${fn('tituloSessaoDestaques')}
   ${fn('destaquesPropsDaPauta')}
   ${fn('sincronizarSessaoDestaques')}
   return { sincronizarSessaoDestaques, destaquesPropsDaPauta };`)(fetch, 'https://fb');
@@ -58,6 +59,11 @@ const pauta = (itens, extra = {}) => ({ id: '03-12-2026', nome: 'Pauta de 03/12/
     await S2.sincronizarSessaoDestaques({ id: '01-a-05-12-2026', periodo: '01 a 05/12/2026', itens: [item('PL', 1, 2026)] });
     const sd = semData.dados.sessoes['pauta-01-a-05-12-2026'];
     ok(sd.titulo === 'Sessão — 01 a 05/12/2026' && /^\d{4}-\d{2}-\d{2}T/.test(sd.data), 'pauta sem data de sessão: título pelo período e data de hoje');
+    // duas pautas no mesmo dia (17/12/2026): o título da pauta distingue as sessões; criadaEm desempata a ordem
+    const dois = banco(), S3 = montar(dois.fetch);
+    await S3.sincronizarSessaoDestaques({ id: '17-12-2026-2a-sessao', periodo: '17/12/2026', titulo: 'Pauta — 17/12/2026 · 2ª sessão deliberativa (extraordinária)', sessaoOficial: { data: '2026-12-17' }, itens: [item('PL', 1, 2026)] });
+    const s2 = dois.dados.sessoes['pauta-17-12-2026-2a-sessao'];
+    ok(s2.titulo === 'Sessão — 17/12/2026 · 2ª sessão deliberativa (extraordinária)' && /^\d{4}-\d{2}-\d{2}T/.test(s2.criadaEm), `2ª sessão do dia com título próprio e data de criação (${s2.titulo})`);
   }
 
   console.log('\n== 2. pauta que muda: só acrescenta ==');

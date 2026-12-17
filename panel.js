@@ -3708,7 +3708,7 @@ async function carregarHistorico() {
   }
 
   atualizarStatusSync(online ? 'ok' : 'offline');
-  sessoes.sort((a, b) => new Date(b.data) - new Date(a.data));
+  sessoes.sort(compararSessoesRecentes);
 
   const lista = document.getElementById('lista-historico');
   if (!sessoes.length) {
@@ -4050,6 +4050,19 @@ async function entrarDestaques() {
  * Carrega a sessão mais recente disponível (Firebase > cache local).
  * Se não encontrar nada, mantém a tela de upload para novos usuários.
  */
+/**
+ * Mais recente primeiro (17/12/2026): pela data; no mesmo dia (as sessões criadas da pauta levam todas o meio-dia do
+ * dia), a criada/atualizada por último e, sem esse registro, o id maior — "pauta-17-12-2026-2a-sessao" vem antes de
+ * "pauta-17-12-2026". Antes, com duas pautas no dia, o módulo abria a da manhã.
+ */
+function compararSessoesRecentes(a, b) {
+  const d = new Date(b?.data || 0) - new Date(a?.data || 0);
+  if (d) return d;
+  const ma = String(a?.atualizadaEm || a?.criadaEm || ''), mb = String(b?.atualizadaEm || b?.criadaEm || '');
+  if (ma !== mb) return mb < ma ? -1 : 1;
+  return String(b?.id || '').localeCompare(String(a?.id || ''));
+}
+
 async function carregarUltimaSessaoDisponivel() {
   let sessoes = [];
 
@@ -4072,7 +4085,7 @@ async function carregarUltimaSessaoDisponivel() {
   if (!sessoes.length) return; // Primeira vez — mostra tela de upload normalmente
 
   // Ordena pela data mais recente e carrega
-  sessoes.sort((a, b) => new Date(b.data) - new Date(a.data));
+  sessoes.sort(compararSessoesRecentes);
   await carregarSessao(normalizarSessao(sessoes[0]));
 }
 

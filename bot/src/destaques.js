@@ -35,7 +35,11 @@ async function buscarDestaquePreparado({ rotulo, dataISO }) {
 
   // Sessões do dia primeiro; sem data casada, tenta a mais recente.
   const lista = Object.values(sessoes).filter(s => s && Array.isArray(s.proposicoes));
-  lista.sort((a, b) => new Date(b.data || 0) - new Date(a.data || 0));
+  // Mais recente primeiro; no mesmo dia (duas pautas, 17/12/2026), a criada/atualizada por último e, sem esse registro,
+  // o id maior ("pauta-17-12-2026-2a-sessao" antes de "pauta-17-12-2026") — mesma ordem do módulo de Destaques.
+  lista.sort((a, b) => (new Date(b.data || 0) - new Date(a.data || 0))
+    || String(b.atualizadaEm || b.criadaEm || '').localeCompare(String(a.atualizadaEm || a.criadaEm || ''))
+    || String(b.id || '').localeCompare(String(a.id || '')));
   const candidatas = [
     ...lista.filter(s => String(s.data || '').slice(0, 10) === dataISO),
     ...lista.slice(0, 1),
@@ -46,6 +50,9 @@ async function buscarDestaquePreparado({ rotulo, dataISO }) {
   const norm = s => String(s || '').toUpperCase().replace(/[\s/]+/g, '-').replace(/\.(?=\d)/g, '');
   const chaveAlvo = norm(`${ref.sigla}-${ref.numero}-${ref.ano}`);
   const chaveProp = `${ref.sigla} ${ref.numero}/${ref.ano}`;
+  // Com duas sessões no dia, o mesmo destaque pode estar nas duas: vale a primeira em que a equipe preparou o
+  // material (explicação ou votos); sem material em nenhuma, a mais recente.
+  let primeiro = null;
   for (const sessao of candidatas) {
     const prop = (sessao.proposicoes || []).find(p => p && norm(p.chave) === chaveAlvo);
     if (!prop) continue;
@@ -56,7 +63,7 @@ async function buscarDestaquePreparado({ rotulo, dataISO }) {
     const explicacao = (dest.explicacao || '').trim();
     const votoSim    = (dest.votoSim || '').trim();
     const votoNao    = (dest.votoNao || '').trim();
-    return {
+    const ficha = {
       chaveProp, num,
       descricao: (dest.descricao || '').trim(),
       tipo: (dest.tipo || '').trim(),
@@ -65,8 +72,10 @@ async function buscarDestaquePreparado({ rotulo, dataISO }) {
       temMaterial: !!(explicacao || votoSim || votoNao),
       sessaoTitulo: sessao.titulo || '',
     };
+    if (ficha.temMaterial) return ficha;
+    if (!primeiro) primeiro = ficha;
   }
-  return null;
+  return primeiro;
 }
 
 /** Mensagem opção B: descrição oficial + material preparado, SEM orientação. */

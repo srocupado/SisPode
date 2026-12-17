@@ -359,6 +359,8 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
             const parsed = parsearPauta(texto);
             let lacunas = null;
             try { lacunas = await recuperarLacunasImportacao(texto, parsed); } catch (_) {}
+            // itens que o PDF não numera (OBJ — eleição da Comissão Representativa, 17/12/2026): da pauta oficial
+            if (typeof complementarItensPautaOficial === 'function') await complementarItensPautaOficial(parsed, ev.id);
             if (!parsed.itens.length) return { erro: 'a pauta republicada foi baixada, mas o leitor não identificou itens nela' };
             const rot = it => `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
             const antigos = new Map(state.pauta.itens.map(it => [it.chave, it]));

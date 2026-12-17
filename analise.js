@@ -310,6 +310,8 @@ async function importarPautaPdf(arrayBuffer, nomeArquivo, sessaoOficial = null, 
   // em silêncio: a numeração do próprio texto acusa a lacuna e o trecho vai
   // para a IA, com conferência no texto e na Câmara (pauta-parser.js).
   const lacunas = await recuperarLacunasImportacao(texto, parsed);
+  // Itens que o PDF não numera (OBJ — eleição da Comissão Representativa, 17/12/2026) vêm da pauta oficial da API.
+  if (sessaoOficial?.eventoId) await complementarItensPautaOficial(parsed, sessaoOficial.eventoId);
 
   if (!parsed.itens.length) {
     mostrarToast('Não foi possível identificar itens na pauta.', 'aviso');
@@ -390,6 +392,22 @@ async function importarPautaPdf(arrayBuffer, nomeArquivo, sessaoOficial = null, 
   return true;
 }
 
+
+/** Acrescenta a parsed.itens os itens que só a pauta oficial da API numera (complementarComPautaOficial). Falha da
+ *  API não impede a importação: fica a pauta do PDF. Devolve quantos entraram. */
+async function complementarItensPautaOficial(parsed, eventoId) {
+  try {
+    const j = await fetchJson(`${API_BASE}/eventos/${encodeURIComponent(eventoId)}/pauta`);
+    const antes = parsed.itens.length;
+    parsed.itens = complementarComPautaOficial(parsed.itens, j?.dados);
+    const n = parsed.itens.length - antes;
+    if (n) console.info(`[pauta] ${n} item(ns) da pauta oficial que o PDF não numera (OBJ)`);
+    return n;
+  } catch (e) {
+    console.warn('[pauta] pauta oficial da API indisponível:', e.message);
+    return 0;
+  }
+}
 
 // ============================================================
 //  LACUNAS DA PAUTA (detector + IA)
@@ -6287,6 +6305,15 @@ async function _fbSalvarPautaExec(pauta) {
 //   - nota avulsa e nota individual não são pauta de Plenário e ficam de fora.
 const _destaquesSinc = new Map();   // id da pauta → itens já levados à sessão (não reconsulta a cada autosave)
 
+/**
+ * Título da sessão de Destaques (17/12/2026): o título da pauta sem o "Pauta —" ("Sessão — 17/12/2026 · 2ª sessão
+ * deliberativa (extraordinária)"). Antes era o período ("Sessão — 17/12/2026"), igual para as duas sessões do dia.
+ */
+function tituloSessaoDestaques(pauta) {
+  const t = String(pauta?.titulo || '').replace(/^\s*Pauta\s*[—–-]\s*/i, '').trim();
+  return `Sessão — ${t || pauta?.nome || pauta?.periodo || pauta?.id}`;
+}
+
 /** Os itens da pauta na forma em que o módulo de Destaques guarda as proposições (a mesma de "importar pauta do Plenário"). */
 function destaquesPropsDaPauta(pauta) {
   return ((pauta && pauta.itens) || [])
@@ -6328,7 +6355,7 @@ async function sincronizarSessaoDestaques(pauta) {
     const dia = String(pauta.sessaoOficial?.data || '').match(/^\d{4}-\d{2}-\d{2}/)?.[0]
       || (String(pauta.id).match(/^(\d{2})-(\d{2})-(\d{4})/) || []).slice(1).reverse().join('-');
     await gravar(`${base}.json`, {
-      id, pautaId: pauta.id, titulo: `Sessão — ${pauta.nome || pauta.periodo || pauta.titulo || pauta.id}`,
+      id, pautaId: pauta.id, titulo: tituloSessaoDestaques(pauta), criadaEm: new Date().toISOString(),
       data: dia ? `${dia}T12:00:00.000Z` : new Date().toISOString(), proposicoes: props,
     });
     resultado = { criada: true, itens: props.length };
@@ -6342,6 +6369,7 @@ async function sincronizarSessaoDestaques(pauta) {
     let prox = posicoes.length ? Math.max(...posicoes) + 1 : 0;
     const novos = props.filter(p => !jaTem.has(norm(p.chave)));
     for (const p of novos) await gravar(`${base}/proposicoes/${prox++}.json`, p);
+    if (novos.length) await gravar(`${base}/atualizadaEm.json`, new Date().toISOString());
     resultado = { criada: false, acrescentados: novos.length };
   }
   _destaquesSinc.set(pauta.id, assinatura);

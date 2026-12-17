@@ -1114,7 +1114,55 @@ async function recuperarLacunasPauta(lac, { chamarIA, confirmar }) {
 //  Export para Node.js (bot/). No navegador `module` não existe e
 //  este bloco é inerte — a extensão continua usando o escopo global.
 // ============================================================
+// ============================================================
+//  ITENS QUE SÓ A PAUTA OFICIAL (API) NUMERA (17/12/2026)
+//  A eleição dos membros da Comissão Representativa (OBJ 2/2026, "Objeto de Deliberação") aparece no PDF só como
+//  um título — "ELEIÇÃO DOS MEMBROS DA CÂMARA DOS DEPUTADOS QUE COMPORÃO A COMISSÃO REPRESENTATIVA…" —, sem número
+//  nem sigla, e ficava de fora. Com a sessão oficial conhecida, a pauta da API (/eventos/{id}/pauta) traz o item
+//  com sigla, número e ementa: ele entra na posição em que a Câmara o pôs (antes do 1º item lido que vem depois
+//  dele na pauta oficial). Só as siglas que o leitor do PDF não tem como ler entram por aqui.
+// ============================================================
+const SIGLAS_SO_PAUTA_OFICIAL = ['OBJ'];
+
+/** Itens lidos do PDF + os OBJ da pauta oficial (dados da API), na posição da Câmara. Não altera a lista recebida. */
+function complementarComPautaOficial(itens, dadosApi) {
+  const lista = Array.isArray(itens) ? itens.slice() : [];
+  const api = (Array.isArray(dadosApi) ? dadosApi : []).filter(x => x && x.proposicao_)
+    .sort((a, b) => (Number(a.ordem) || 0) - (Number(b.ordem) || 0));
+  const chave = (sg, n, a) => `${String(sg || '').toUpperCase()}-${parseInt(n, 10)}-${a}`;
+  const chavesItem = it => [chave(it.sigla, it.numero, it.ano)];
+  const chavesApi = x => {
+    const p = x.proposicao_ || {}, r = x.proposicaoRelacionada_ || {};
+    return [chave(p.siglaTipo, p.numero, p.ano), ...(r.siglaTipo ? [chave(r.siglaTipo, r.numero, r.ano)] : [])];
+  };
+  const jaTem = new Set(lista.flatMap(chavesItem));
+  for (let i = 0; i < api.length; i++) {
+    const p = api[i].proposicao_;
+    const sigla = String(p.siglaTipo || '').toUpperCase();
+    if (!SIGLAS_SO_PAUTA_OFICIAL.includes(sigla) || !p.numero || !/^\d{4}$/.test(String(p.ano))) continue;
+    const k = chave(sigla, p.numero, p.ano);
+    if (jaTem.has(k)) continue;
+    // posição: antes do primeiro item lido que, na pauta oficial, vem depois deste
+    const depois = new Set(api.slice(i + 1).flatMap(chavesApi));
+    let pos = lista.findIndex(it => chavesItem(it).some(c => depois.has(c)));
+    if (pos < 0) pos = lista.length;
+    lista.splice(pos, 0, {
+      ordem: null,
+      tipoCategoria: 'projeto',
+      sigla, numero: String(p.numero), ano: String(p.ano),
+      ementa: String(p.ementa || '').replace(/\s+/g, ' ').trim().slice(0, 600),
+      autorTexto: '',
+      apensadosTexto: [],
+      relator: null,
+      origemPautaOficial: true,
+    });
+    jaTem.add(k);
+  }
+  return lista;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = { parsearPauta, extrairTextoPdf, extrairSessao, TIPOS_PROPOSICAO, limpaNumero, detectarLacunasPauta, ancorasItensPauta,
-    promptLacunasPauta, itensDaRespostaLacunas, recuperarLacunasPauta, numeroNoTrecho, diagnosticarLacuna, consertarTitulosQuebrados };
+    promptLacunasPauta, itensDaRespostaLacunas, recuperarLacunasPauta, numeroNoTrecho, diagnosticarLacuna, consertarTitulosQuebrados,
+    complementarComPautaOficial, SIGLAS_SO_PAUTA_OFICIAL };
 }
