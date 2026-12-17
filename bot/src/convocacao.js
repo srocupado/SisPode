@@ -214,7 +214,7 @@ function itensDaApi(dados) {
 function linhaItem(it, apelido, n) {
   // it.retorno: "Emenda do Senado Federal" quando o projeto voltou do Senado (retorno-senado.js, 15/12/2026)
   const oQue = it.alvo ? `Urgência ao ${ref(it.alvo.sigla, it.alvo.numero, it.alvo.ano)}`
-    : `${it.retorno ? `${it.retorno} ao ` : ''}${ref(it.sigla, it.numero, it.ano)}`;
+    : `${it.retorno ? `${it.retorno} ${it.sigla === 'MPV' ? 'à' : 'ao'} ` : ''}${ref(it.sigla, it.numero, it.ano)}`;
   // it.condicao: ", DE AUTORIA DO DEP. X" / ", RELATADO PELO DEP. Y" (autoria-podemos.js, 14/12/2026)
   return `${n}. ${oQue}${it.condicao || ''}${apelido ? ` (${apelido})` : ''}`;
 }

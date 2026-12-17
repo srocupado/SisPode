@@ -1050,6 +1050,8 @@ const CENARIO_MPV_8B = 'Cenário 8b — MPV com PLV (Comissão Mista)';
 // relatório traz o PLV anexo ao final e SEM número ("PROJETO DE LEI DE
 // CONVERSÃO Nº , DE 2026" — medido na p.21 do relatório da MPV 1357/2026, de
 // 02/09/2026), porque a numeração só vem quando a Comissão Mista aprova.
+// A MPV voltou do Senado com emenda(s) ao PLV: a Câmara vota as emendas do Senado (17/12/2026, MPV 1393/2026).
+const CENARIO_MPV_8C = 'Cenário 8c — MPV com emendas do Senado ao PLV';
 const CENARIO_MPV_8B_PROPOSTO = 'Cenário 8b — MPV com PLV proposto pelo relator (Comissão Mista ainda não concluiu)';
 const TIPOS_MPV = ['MPV_TEOR', 'PAR_CMMPV', 'PLV', 'RELATORIO_CMMPV'];
 function ehMPV(it) {
@@ -3572,6 +3574,7 @@ function classificarCenario(docs = []) {
   // MPV: com PLV em mãos (o PAR da Câmara o traz anexo) é 8b; só com o
   // relatório do relator, o PLV é proposta e o rótulo diz isso; só o texto do
   // Executivo é 8a.
+  if (docs.some(d => d.tipo === 'EMS' && d.mpv)) return CENARIO_MPV_8C;
   if (TIPOS_MPV.some(has)) {
     if (has('PAR_CMMPV') || has('PLV')) return CENARIO_MPV_8B;
     if (has('RELATORIO_CMMPV') || has('PRLP')) return CENARIO_MPV_8B_PROPOSTO;
@@ -3621,6 +3624,7 @@ function operativosAtuais(it) {
     add('PAR_CMMPV', m.par, `parecer da Comissão Mista (${m.par?.rotulo || 'PAR'})`);
     add('PLV', m.par ? null : m.plv, `Projeto de Lei de Conversão (${m.plv?.rotulo || 'PLV'})`);
     add('RELATORIO_CMMPV', m.par ? null : m.relatorioSenado, 'Relatório Legislativo da Comissão Mista (Senado)');
+    add('EMS', m.ems, `emendas do Senado ao PLV (${m.ems?.rotulo || 'EMS'})`);
   }
   return out;
 }
@@ -3738,18 +3742,29 @@ async function escolherDocumentos(it) {
       //  - texto original da MPV sempre (8a é só ele; em 8b é a base do cotejo).
       // Enriquecimento ainda sem mpv (corrida ao gerar logo após importar) →
       // resolve sob demanda, como EMS/SSP.
-      if (enr.mpv === undefined) enr.mpv = await resolverMPVDeclarando(p, enr.idProposicao);
+      // (cache de versão anterior, sem o campo `ems`, é refeito: a MPV pode ter voltado do Senado depois dele)
+      if (enr.mpv === undefined || (enr.mpv && !('ems' in enr.mpv))) enr.mpv = await resolverMPVDeclarando(p, enr.idProposicao);
       const m = enr.mpv || {};
       const dataBR = o => o?.data ? ' de ' + o.data.split('-').reverse().join('/') : '';
-      if (m.par) {
+      if (m.ems) {
+        // ── Cenário 8c: a MPV voltou do Senado com emenda(s) ao PLV (17/12/2026: MPV 1393/2026, EMS 17/2026) ──
+        // O que a Câmara vota são as emendas do Senado; o texto-base é o PLV que a Câmara aprovou (autógrafo). As
+        // instruções da nota são as do retorno do Senado (cenários 6/7), com o aviso de que é MPV.
+        docs.push({ tipo: 'EMS', mpv: true, rotulo: `${m.ems.especie || 'Emendas do Senado'} ao ${m.plv?.rotulo || 'Projeto de Lei de Conversão'} (${m.ems.rotulo}${dataBR(m.ems)})`, url: m.ems.url });
+        if (par.prlp && par.prlp.data && m.ems.data && par.prlp.data >= m.ems.data) docs.push({ tipo: 'PRLP', rotulo: `Parecer proferido em Plenário sobre as emendas do Senado (${rotuloPRLP})`, url: par.prlp.url });
+        if (m.autografoCamara) docs.push({ tipo: 'AUTOGRAFO', rotulo: `Autógrafo — ${m.plv?.rotulo || 'PLV'} aprovado pela Câmara${dataBR(m.autografoCamara)}`, url: m.autografoCamara.url });
+        else if (m.plv) docs.push({ tipo: 'TEXTO_CAMARA', rotulo: `Projeto de Lei de Conversão (${m.plv.rotulo}${dataBR(m.plv)}) — texto da Comissão Mista (o aprovado pela Câmara pode ter mudanças de Plenário)`, url: m.plv.url });
+      } else if (m.par) {
         docs.push({ tipo: 'PAR_CMMPV', rotulo: `Parecer da Comissão Mista (${m.par.rotulo}${dataBR(m.par)}) — relatório, conclusão e PLV anexo`, url: m.par.url });
       } else {
         if (m.relatorioSenado) docs.push({ tipo: 'RELATORIO_CMMPV', rotulo: `Relatório Legislativo da Comissão Mista (Senado${dataBR(m.relatorioSenado)})`, url: m.relatorioSenado.url });
         if (m.plv) docs.push({ tipo: 'PLV', rotulo: `Projeto de Lei de Conversão (${m.plv.rotulo}${dataBR(m.plv)}) — ${m.plv.fonte}`, url: m.plv.url });
       }
-      if (par.prlp) docs.push({ tipo: 'PRLP', rotulo: `Parecer proferido em Plenário (${rotuloPRLP})`, url: par.prlp.url });
-      const original = m.original?.url || enr.urlInteiroTeor;
-      if (original) docs.push({ tipo: 'MPV_TEOR', rotulo: 'Texto original da Medida Provisória (inteiro teor)', url: original });
+      if (!m.ems) {   // no 8c, o parecer de Plenário (se posterior à EMS) já entrou; o texto do Executivo não é mais a base
+        if (par.prlp) docs.push({ tipo: 'PRLP', rotulo: `Parecer proferido em Plenário (${rotuloPRLP})`, url: par.prlp.url });
+        const original = m.original?.url || enr.urlInteiroTeor;
+        if (original) docs.push({ tipo: 'MPV_TEOR', rotulo: 'Texto original da Medida Provisória (inteiro teor)', url: original });
+      }
     } else if (p.sigla === 'PEC') {
       // ── Cenário 9 (PEC) ───────────────────────────────────────────────
       // Proposta de Emenda à Constituição: o texto que vai a Plenário é o do
@@ -4202,7 +4217,7 @@ REGRAS RÍGIDAS:
       ? 'O texto em votação é o PLV (o "substitutivo" da MPV), não o texto original.'
       : 'ATENÇÃO: o que está anexado é o RELATÓRIO do(a) relator(a), e a Comissão Mista ainda não deliberou sobre ele. O texto do Projeto de Lei de Conversão proposto costuma vir ANEXO AO FINAL do próprio relatório, em geral sem número ("PROJETO DE LEI DE CONVERSÃO Nº , DE 2026"), justamente porque a numeração só ocorre quando a Comissão aprova. Percorra o relatório inteiro, até a última página, à procura desse texto. Se o encontrar, trate-o SEMPRE como texto PROPOSTO pelo(a) relator(a) — nunca como aprovado — e diga isso ao(à) leitor(a) já na primeira menção. Se o relatório concluir pela aprovação da MPV sem PLV, ou se você não localizar o texto proposto, DIGA ISSO EXPLICITAMENTE e não descreva um PLV que não viu.'} Nesta seção, apresente o parecer: quem relatou, a conclusão (com quais emendas acolhidas — só os números aqui; o teor vai na seção própria) e os fundamentos do voto. Não descreva ainda o que mudou em relação ao texto original: há seção própria para isso.`;
   } else if (hasEMS) {
-    cenarioHint = `A proposição retornou do Senado Federal com emendas (documento "Emendas do Senado (EMS)" anexado). Se a emenda do Senado for um substitutivo integral, traga o conteúdo desse substitutivo do Senado em parágrafos corridos. Se houver emendas enumeradas, apresente-as em **tópicos** (lista com "-"), um tópico por emenda, no formato "EMS N – <resumo do que a emenda altera>".${hasPRLP ? ' Como há também o parecer do relator anexado, indique quais emendas/dispositivos foram ACATADOS e quais foram REJEITADOS pelo relator (igualmente em tópicos), pois a votação será feita em globo, por grupos (aprovadas × rejeitadas).' : ''}`;
+    cenarioHint = `${docs.some(d => d.tipo === 'EMS' && d.mpv) ? 'Trata-se de MEDIDA PROVISÓRIA que volta do Senado: a Câmara aprovou o Projeto de Lei de Conversão (PLV), o Senado o aprovou com alteração, e a Câmara vota agora SOMENTE as emendas do Senado ao PLV — aceitá-las ou rejeitá-las; o restante do PLV já está decidido. Se a emenda do Senado for supressiva, diga exatamente quais dispositivos do PLV ela retira e o que eles faziam, conforme o autógrafo da Câmara anexado. ' : ''}A proposição retornou do Senado Federal com emendas (documento "Emendas do Senado (EMS)" anexado). Se a emenda do Senado for um substitutivo integral, traga o conteúdo desse substitutivo do Senado em parágrafos corridos. Se houver emendas enumeradas, apresente-as em **tópicos** (lista com "-"), um tópico por emenda, no formato "EMS N – <resumo do que a emenda altera>".${hasPRLP ? ' Como há também o parecer do relator anexado, indique quais emendas/dispositivos foram ACATADOS e quais foram REJEITADOS pelo relator (igualmente em tópicos), pois a votação será feita em globo, por grupos (aprovadas × rejeitadas).' : ''}`;
   } else if (hasSSP) {
     cenarioHint = `Há subemenda substitutiva de plenário (SSP anexada) — é o texto mais recente e operativo (o que está sendo votado). Traga o conteúdo da subemenda substitutiva.${hasPRLE ? ' Use o parecer às emendas de plenário (PRLE) anexado para explicar o que a subemenda consolidou.' : ''}`;
   } else if (hasPRLP && hasSBTA) {
@@ -6652,7 +6667,8 @@ function retornoSenadoDeTramitacoes(trs) {
   for (const t of lista.slice(ida + 1)) {
     const s = txt(t);
     if (/(remessa|vai)\s+à\s+sanção|transformad[oa]\s+n[oa]\s+(lei|norma)/i.test(s)) { ret = null; continue; }
-    const of = s.match(/Senado Federal aprovou,?\s*(.{0,120}?),?\s+o\s+Projeto/i);
+    // "aprovou, com emenda,o Projeto de Lei de Conversão" (MPV 1393/2026): o espaço antes do "o" pode faltar
+    const of = s.match(/Senado Federal aprovou,?\s*(.{0,120}?),?\s*o\s+Projeto/i);
     if (of) {
       const termos = of[1];
       const especie = /substitutivo/i.test(termos) ? 'Substitutivo do Senado Federal'
@@ -6660,16 +6676,17 @@ function retornoSenadoDeTramitacoes(trs) {
         : /emenda\b/i.test(termos) ? 'Emenda do Senado Federal' : null;
       if (especie) { ret = { especie, data: String(t.dataHora || '').slice(0, 10) }; continue; }
     }
-    if (!ret && /Apresentação d[ae]\s+(a\s+)?(EMS\b|Emenda\/Substitutivo do Senado)/i.test(s)) {
+    if (!ret && /Apresentação d[ae]\s+(a\s+)?(EMS\b|Emenda\/Substitutivo do Senado)|Recebido o Autógrafo da EMS\b/i.test(s)) {
       ret = { especie: 'Emendas do Senado Federal', data: String(t.dataHora || '').slice(0, 10) };
     }
   }
   return ret;
 }
 
-// Itens de projeto que podem ter voltado do Senado (MPV e PEC seguem rito próprio).
+// Itens de projeto que podem ter voltado do Senado (a PEC segue rito próprio). A MPV volta quando o Senado emenda o
+// PLV (17/12/2026: MPV 1393/2026).
 function _podeTerRetornoSenado(it) {
-  return it && it.tipoCategoria === 'projeto' && !it.textoProprio && !ehMPV(it) && it.sigla !== 'PEC';
+  return it && it.tipoCategoria === 'projeto' && !it.textoProprio && it.sigla !== 'PEC';
 }
 
 // Apura (uma vez por item; a falha não fica em cache) o retorno do Senado dos projetos da lista. Roda antes de
@@ -6691,6 +6708,7 @@ function especieRetornoSenado(it) {
   const enr = it.enriquecimento || {};
   if (enr.retornoSenado) return enr.retornoSenado.especie;
   if (enr.retornoSenado === undefined && enr.emendasSenado?.ems) return 'Emendas do Senado Federal';
+  if (enr.retornoSenado === undefined && enr.mpv?.ems) return enr.mpv.ems.especie || 'Emendas do Senado Federal';
   return null;
 }
 
@@ -6698,7 +6716,7 @@ function especieRetornoSenado(it) {
 function rotuloProjetoVotado(it) {
   const base = `${tipoLabel(it.sigla)} ${it.numero}/${it.ano}`;
   const esp = especieRetornoSenado(it);
-  return esp ? `${esp} ao ${base}` : base;
+  return esp ? `${esp} ${ehMPV(it) ? 'à' : 'ao'} ${base}` : base;   // à MPV, ao PL
 }
 
 // "O que será votado" — sem apelido.

@@ -54,7 +54,13 @@ ok(R.tituloVotacao(pl({ emendasSenado: { ems: { url: 'x' } } })) === 'Emendas do
 ok(R.tituloVotacao(pl({ retornoSenado: null, emendasSenado: { ems: { url: 'x' } } })) === 'PL 6461/2019', 'tramitação apurada sem retorno prevalece sobre a página de emendas');
 ok(R.tituloVotacao({ tipoCategoria: 'redacao_final', sigla: 'PL', numero: '1', ano: '2026', enriquecimento: { retornoSenado: r6461 } }) === 'Redação Final do PL 1/2026', 'redação final segue como antes');
 ok(R.tituloVotacao({ tipoCategoria: 'requerimento', sigla: 'REQ', numero: '1', ano: '2026', projetoUrgenciado: { sigla: 'PL', numero: '9', ano: '2026' }, enriquecimento: { retornoSenado: r6461 } }) === 'Urgência ao PL 9/2026', 'urgência segue como antes');
-ok(R.tituloVotacao({ tipoCategoria: 'projeto', sigla: 'MPV', numero: '1393', ano: '2026', enriquecimento: { emendasSenado: { ems: { url: 'x' } } } }) === 'MPV 1393/2026', 'MPV: rito próprio, sem o prefixo');
+// MPV que volta do Senado com emenda ao PLV (17/12/2026): "aprovou, com emenda,o Projeto de Lei de Conversão" (sem espaço)
+const rMpv = R.retornoSenadoDeTramitacoes(fix('mpv-1393-2026'));
+ok(rMpv && rMpv.especie === 'Emenda do Senado Federal', `MPV 1393/2026 (PLV com emenda do Senado): ${JSON.stringify(rMpv)}`);
+ok(R.tituloVotacao({ tipoCategoria: 'projeto', sigla: 'MPV', numero: '1393', ano: '2026', enriquecimento: { retornoSenado: rMpv } }) === 'Emenda do Senado Federal à MPV 1393/2026', 'MPV: "Emenda do Senado Federal à MPV 1393/2026"');
+ok(R.tituloVotacao({ tipoCategoria: 'projeto', sigla: 'MPV', numero: '1', ano: '2026', enriquecimento: { mpv: { ems: { especie: 'Emendas do Senado Federal' } } } }) === 'Emendas do Senado Federal à MPV 1/2026', 'MPV com a EMS achada ao gerar a nota');
+ok(R.tituloVotacao({ tipoCategoria: 'projeto', sigla: 'MPV', numero: '2', ano: '2026', enriquecimento: { retornoSenado: null } }) === 'MPV 2/2026', 'MPV sem retorno: como antes');
+ok(R.tituloVotacao({ tipoCategoria: 'projeto', sigla: 'PEC', numero: '1', ano: '2026', enriquecimento: { emendasSenado: { ems: { url: 'x' } } } }) === 'PEC 1/2026', 'PEC: rito próprio, sem o prefixo');
 
 (async () => {
   console.log('\n== apuração antes das mensagens ==');
