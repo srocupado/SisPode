@@ -1,0 +1,162 @@
+[
+{
+"ordem": 1,
+"sigla": "REQ",
+"numero": "4635",
+"ano": "2026",
+"chave": "REQ-4635-2026",
+"tipoCategoria": "requerimento"
+},
+{
+"ordem": 2,
+"sigla": "REQ",
+"numero": "4705",
+"ano": "2026",
+"chave": "REQ-4705-2026",
+"tipoCategoria": "requerimento"
+},
+{
+"ordem": 3,
+"sigla": "REQ",
+"numero": "4708",
+"ano": "2026",
+"chave": "REQ-4708-2026",
+"tipoCategoria": "requerimento"
+},
+{
+"ordem": 4,
+"sigla": "PL",
+"numero": "3024",
+"ano": "2026",
+"chave": "PL-3024-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 5,
+"sigla": "MSC",
+"numero": "878",
+"ano": "2026",
+"chave": "MSC-878-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 6,
+"sigla": "PL",
+"numero": "8132",
+"ano": "2014",
+"chave": "PL-8132-2014",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 7,
+"sigla": "PL",
+"numero": "3492",
+"ano": "2019",
+"chave": "PL-3492-2019",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 8,
+"sigla": "PLP",
+"numero": "108",
+"ano": "2021",
+"chave": "PLP-108-2021",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 9,
+"sigla": "PL",
+"numero": "896",
+"ano": "2023",
+"chave": "PL-896-2023",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 10,
+"sigla": "PL",
+"numero": "2338",
+"ano": "2023",
+"chave": "PL-2338-2023",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 11,
+"sigla": "PL",
+"numero": "573",
+"ano": "2024",
+"chave": "PL-573-2024",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 12,
+"sigla": "PLP",
+"numero": "226",
+"ano": "2025",
+"chave": "PLP-226-2025",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 13,
+"sigla": "PL",
+"numero": "2427",
+"ano": "2026",
+"chave": "PL-2427-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 14,
+"sigla": "PL",
+"numero": "3229",
+"ano": "2026",
+"chave": "PL-3229-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 15,
+"sigla": "PLP",
+"numero": "131",
+"ano": "2026",
+"chave": "PLP-131-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 16,
+"sigla": "PL",
+"numero": "4281",
+"ano": "2023",
+"chave": "PL-4281-2023",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 17,
+"sigla": "PL",
+"numero": "6059",
+"ano": "2026",
+"chave": "PL-6059-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 18,
+"sigla": "PL",
+"numero": "5086",
+"ano": "2026",
+"chave": "PL-5086-2026",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 19,
+"sigla": "PL",
+"numero": "805",
+"ano": "2024",
+"chave": "PL-805-2024",
+"tipoCategoria": "projeto"
+},
+{
+"ordem": 20,
+"sigla": "PRC",
+"numero": "63",
+"ano": "2026",
+"chave": "PRC-63-2026",
+"tipoCategoria": "projeto"
+}
+]
