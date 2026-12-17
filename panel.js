@@ -498,6 +498,10 @@ function registrarEventos() {
   document.getElementById('btn-sync-manual')
     .addEventListener('click', sincronizarAgora);
 
+  // Conferir na Câmara os destaques de todos os itens da sessão (17/12/2026)
+  document.getElementById('btn-atualizar-todos')
+    ?.addEventListener('click', () => atualizarDestaquesDeTodos({ manual: true }));
+
   // A home já foi renderizada no boot, antes destes registros — ver o comentário
   // no DOMContentLoaded. Não repetir aqui: duplicaria os listeners dos cards.
 
@@ -949,6 +953,164 @@ async function atualizarDestaques() {
   }
 }
 
+// ---------- ATUALIZAÇÃO AUTOMÁTICA DOS DESTAQUES (17/12/2026) ----------
+// Antes, a Câmara só era consultada ao abrir a proposição pela 1ª vez ou no botão "Atualizar Destaques": um PL que
+// ninguém abriu ficava embaixo, cinza, mesmo com destaque protocolado. Agora, com o módulo aberto, todos os itens da
+// sessão são conferidos a cada 2 minutos (e no botão "Atualizar todos"), um de cada vez.
+// No Firebase vão só os campos que vêm da Câmara (situação, autoria, descrição…), caminho por caminho, num PATCH
+// só — nunca a sessão inteira —, para não apagar a explicação, os votos e a orientação que um colega acabou de
+// gravar. Destaque novo entra no fim da lista; o que sumiu da página fica inativo ("Não localizado"); página vazia
+// para um item que já tinha destaques é tratada como falha da Câmara e não muda nada.
+const INTERVALO_DESTAQUES_MS = 2 * 60e3;
+const CAMPOS_OFICIAIS_DESTAQUE = ['autoria', 'descricao', 'tipo', 'tituloLink', 'urlLink', 'situacao', 'ativo'];
+let _atualizandoTodos = false;
+let _ultimaConferenciaTodos = null;
+
+/** Sessão de hoje, de amanhã ou dos últimos 2 dias (as antigas não são conferidas sozinhas; o botão vale sempre). */
+function sessaoRecente(sess, agora = new Date()) {
+  const d = String(sess?.data || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return true;
+  return d >= new Date(agora.getTime() - 2 * 864e5).toISOString().slice(0, 10);
+}
+
+/** Itens conferidos na Câmara: com id e que não sejam requerimento de urgência. */
+function alvosConferencia(sess) {
+  return (sess?.proposicoes || []).filter(p => p && p.idCamara && !ehRequerimentoUrgencia(p));
+}
+
+/**
+ * Caminhos a gravar (PATCH multi-caminho no nó da sessão) para levar os destaques da Câmara (`novos`) à
+ * proposição `pKey` do servidor, cujos destaques são `remotos`. Só os campos oficiais; anotações da equipe intactas.
+ */
+function planoDestaquesOficiais(pKey, remotos, novos) {
+  const upd = {}, base = `proposicoes/${pKey}/destaques`;
+  const ents = fbEntradas(remotos).filter(([, x]) => x);
+  if (!novos.length) return upd;   // página vazia: falha da Câmara, ou nada a fazer
+  const porNum = new Map(ents.map(([k, x]) => [String(x.numero), [k, x]]));
+  let prox = fbProximaPosicao(remotos);
+  const vistos = new Set();
+  for (const n of novos) {
+    vistos.add(String(n.numero));
+    const r = porNum.get(String(n.numero));
+    if (!r) { upd[`${base}/${prox++}`] = n; continue; }
+    const [k, x] = r;
+    for (const c of CAMPOS_OFICIAIS_DESTAQUE) {
+      const v = n[c] ?? '';
+      if ((x[c] ?? '') !== v) upd[`${base}/${k}/${c}`] = v;
+    }
+    if (x.naoLocalizado) upd[`${base}/${k}/naoLocalizado`] = null;
+  }
+  for (const [k, x] of ents) {
+    if (!vistos.has(String(x.numero)) && !x.naoLocalizado) {
+      upd[`${base}/${k}/ativo`] = false;
+      upd[`${base}/${k}/naoLocalizado`] = true;
+    }
+  }
+  return upd;
+}
+
+/** O mesmo plano aplicado na cópia local (objetos alterados no lugar: o destaque aberto no modal segue válido). */
+function mesclarDestaquesOficiais(prop, novos, quando) {
+  if (!Array.isArray(prop.destaques)) prop.destaques = [];
+  if (novos.length) {
+    const porNum = new Map(prop.destaques.filter(Boolean).map(d => [String(d.numero), d]));
+    const vistos = new Set();
+    for (const n of novos) {
+      vistos.add(String(n.numero));
+      const d = porNum.get(String(n.numero));
+      if (!d) { prop.destaques.push({ ...n }); continue; }
+      for (const c of CAMPOS_OFICIAIS_DESTAQUE) d[c] = n[c] ?? '';
+      delete d.naoLocalizado;
+    }
+    for (const d of prop.destaques) {
+      if (d && !vistos.has(String(d.numero)) && !d.naoLocalizado) { d.ativo = false; d.naoLocalizado = true; }
+    }
+  }
+  prop.ultimaSync = quando;
+}
+
+function mostrarEstadoConferencia(texto, girando) {
+  const t = document.getElementById('dest-auto-texto');
+  if (t) t.textContent = texto;
+  const b = document.getElementById('btn-atualizar-todos');
+  if (b) { b.disabled = !!girando; b.classList.toggle('girando', !!girando); }
+}
+
+/** Confere na Câmara os destaques de todos os itens da sessão aberta. `manual` = botão "Atualizar todos". */
+async function atualizarDestaquesDeTodos({ manual = false } = {}) {
+  const sess = app.sessaoAtual;
+  if (!sess || _atualizandoTodos) return null;
+  _atualizandoTodos = true;
+  const res = { conferidas: 0, mudaram: 0, falhas: 0 };
+  try {
+    const alvos = alvosConferencia(sess);
+    const novosPorChave = new Map();
+    for (const p of alvos) {
+      if (app.sessaoAtual?.id !== sess.id) return null;   // trocou de sessão no meio
+      mostrarEstadoConferencia(`Conferindo destaques na Câmara… ${novosPorChave.size + res.falhas + 1}/${alvos.length}`, true);
+      try { novosPorChave.set(p.chave, await buscarDestaques(p.idCamara)); res.conferidas++; }
+      catch (e) { res.falhas++; console.warn(`Destaques de ${p.chave}:`, e.message); }
+      await new Promise(r => setTimeout(r, 250));
+    }
+    if (app.sessaoAtual?.id !== sess.id) return null;
+    const quando = new Date().toISOString();
+
+    _opsSessaoEmVoo++;
+    try {
+      // Servidor: só os campos oficiais, num PATCH multi-caminho
+      const base = `${FIREBASE_URL}/sessoes/${encodeURIComponent(sess.id)}`;
+      const rp = await fetch(`${base}/proposicoes.json`);
+      if (!rp.ok) throw new Error(`Firebase HTTP ${rp.status}`);
+      const remotas = await rp.json();
+      const upd = {};
+      for (const [pKey, pr] of fbEntradas(remotas)) {
+        if (!pr || !novosPorChave.has(pr.chave)) continue;
+        const plano = planoDestaquesOficiais(pKey, pr.destaques, novosPorChave.get(pr.chave));
+        if (Object.keys(plano).length) { Object.assign(upd, plano); res.mudaram++; }
+        if (!pr.ultimaSync || Object.keys(plano).length) upd[`proposicoes/${pKey}/ultimaSync`] = quando;
+      }
+      if (Object.keys(upd).length) {
+        const r = await fetch(`${base}.json`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd) });
+        if (!r.ok) throw new Error(`Firebase HTTP ${r.status}`);
+      }
+      // Cópia local (a sessão pode ter sido trocada pelo sync de 20 s por outro objeto com o mesmo id)
+      const atual = app.sessaoAtual;
+      if (atual?.id === sess.id) {
+        for (const p of atual.proposicoes) {
+          if (p && novosPorChave.has(p.chave)) mesclarDestaquesOficiais(p, novosPorChave.get(p.chave), quando);
+        }
+        await salvarSessaoLocal(atual);
+        renderizarProposicoesSidebar();
+        if (app.proposicaoAtiva && document.getElementById('modal-destaque')?.style.display === 'none') renderizarDestaques();
+      }
+    } finally {
+      _opsSessaoEmVoo--;
+    }
+    _ultimaConferenciaTodos = new Date();
+    if (manual) {
+      mostrarToast(`${res.conferidas} proposições conferidas na Câmara; ${res.mudaram} com destaque novo ou mudado`
+        + (res.falhas ? `; ${res.falhas} sem resposta` : '') + '.', res.falhas ? 'aviso' : 'sucesso');
+    }
+    return res;
+  } catch (e) {
+    console.warn('Atualização dos destaques:', e.message);
+    if (manual) mostrarToast('Não foi possível atualizar os destaques agora. Tente de novo.', 'erro');
+    return null;
+  } finally {
+    _atualizandoTodos = false;
+    const hh = _ultimaConferenciaTodos
+      ? _ultimaConferenciaTodos.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : null;
+    mostrarEstadoConferencia(hh ? `Destaques conferidos na Câmara às ${hh} (a cada 2 min)` : '', false);
+  }
+}
+
+/** Tique dos 2 minutos: só com a aba visível e sessão recente. */
+function tiqueDestaquesAutomatico() {
+  if (!app.sessaoAtual || document.hidden || !sessaoRecente(app.sessaoAtual)) return;
+  atualizarDestaquesDeTodos();
+}
+
+
 // ---------- RENDERIZAÇÃO ----------
 // Lista lateral pela urgência (17/12/2026; pedido da equipe, "na hora H"): no topo, os itens com destaque ATIVO —
 // vermelho enquanto houver destaque ativo sem explicação e votos Sim/Não (a IA ainda não gerou), verde quando todos estão feitos —; abaixo, em
@@ -982,12 +1144,16 @@ function renderizarProposicoesSidebar() {
     lista.innerHTML = `<div class="empty-state"><p>Nenhuma proposição carregada</p></div>`;
     busca.style.display   = 'none';
     addProp.style.display = 'none';
+    const barra0 = document.getElementById('dest-auto-bar');
+    if (barra0) barra0.style.display = 'none';
     return;
   }
 
   // Mostrar campo de busca e campo de adição quando há sessão
   busca.style.display   = 'block';
   addProp.style.display = 'block';
+  const barra = document.getElementById('dest-auto-bar');
+  if (barra) barra.style.display = 'flex';
 
   // Filtrar pelo termo de busca
   const termo = app.buscaProposicoes;
@@ -3528,6 +3694,9 @@ function iniciarSyncAutomatico() {
       atualizarStatusSync('offline');
     }
   }, 20000); // a cada 20 segundos
+  // destaques da Câmara: a cada 2 minutos, e uma vez logo ao abrir
+  app.destaquesTimer = setInterval(tiqueDestaquesAutomatico, INTERVALO_DESTAQUES_MS);
+  app.destaquesTimeout = setTimeout(tiqueDestaquesAutomatico, 3000);
 }
 
 function pararSyncAutomatico() {
@@ -3535,6 +3704,8 @@ function pararSyncAutomatico() {
     clearInterval(app.syncTimer);
     app.syncTimer = null;
   }
+  if (app.destaquesTimer) { clearInterval(app.destaquesTimer); app.destaquesTimer = null; }
+  if (app.destaquesTimeout) { clearTimeout(app.destaquesTimeout); app.destaquesTimeout = null; }
 }
 
 async function sincronizarAgora() {
