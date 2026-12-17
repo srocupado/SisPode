@@ -796,6 +796,18 @@ async function buscarProposicaoAPI(sigla, numero, ano) {
 }
 
 // ---------- DESTAQUES ----------
+// Requerimento de urgência (17/12/2026; REQ 4689/2026, urgência do PL 2338/2023): o item usa o id do projeto
+// urgenciado para mostrar a ementa e o autor (o "REQ s/nº" nem tem ficha própria), mas requerimento não recebe
+// destaque — os destaques que viriam por esse id são do projeto, que tem o próprio item na pauta. O REQ não
+// carrega destaques e fica no grupo de baixo da lista lateral.
+function ehRequerimentoUrgencia(p) {
+  return !!(p && (p.projetoUrgenciado || String(p.sigla || '').toUpperCase() === 'REQ'));
+}
+function rotuloProjetoUrgenciado(p) {
+  const u = p?.projetoUrgenciado;
+  return u?.sigla ? `${u.sigla} ${u.numero}/${u.ano}` : 'projeto';
+}
+
 async function buscarDestaques(idCamara) {
   const url = `${PPLEN_BASE}?codOrgao=${COD_ORGAO}&codProposicao=${idCamara}`;
   const res  = await fetch(url);
@@ -872,16 +884,20 @@ function selecionarProposicao(chave) {
   document.getElementById('prop-meta').textContent   =
     [prop.autor, prop.statusDesc].filter(Boolean).join(' · ');
 
-  document.getElementById('btn-atualizar').disabled = !prop.idCamara;
+  document.getElementById('btn-atualizar').disabled = !prop.idCamara || ehRequerimentoUrgencia(prop);
 
   renderizarDestaques();
-  if (prop.idCamara && !prop.ultimaSync) atualizarDestaques();
+  if (prop.idCamara && !prop.ultimaSync && !ehRequerimentoUrgencia(prop)) atualizarDestaques();
 }
 
 async function atualizarDestaques() {
   const prop = app.proposicaoAtiva;
   if (!prop?.idCamara) {
     mostrarToast('Proposição sem ID na API. Dados indisponíveis.', 'aviso');
+    return;
+  }
+  if (ehRequerimentoUrgencia(prop)) {
+    mostrarToast(`Requerimento de urgência não recebe destaque. Os destaques estão no ${rotuloProjetoUrgenciado(prop)}.`, 'aviso');
     return;
   }
 
@@ -944,6 +960,7 @@ function destaqueFeito(d) {
   return t(d?.explicacao) && t(d?.votoSim) && t(d?.votoNao);
 }
 function estadoDestaquesItem(p) {
+  if (ehRequerimentoUrgencia(p)) return { ativos: 0, feitos: 0, estado: 'sem', requerimento: true };
   const ativos = (Array.isArray(p?.destaques) ? p.destaques : []).filter(d => d.ativo);
   const feitos = ativos.filter(destaqueFeito).length;
   return { ativos: ativos.length, feitos, estado: !ativos.length ? 'sem' : feitos === ativos.length ? 'pronto' : 'pendente' };
@@ -992,9 +1009,10 @@ function renderizarProposicoesSidebar() {
     const dests    = Array.isArray(p.destaques) ? p.destaques : [];
     const nTotal   = dests.length;
     const st       = estadoDestaquesItem(p);
-    const contagem = st.ativos ? `${st.feitos}/${st.ativos} feitos` : nTotal > 0 ? `0/${nTotal}` : (p.idCamara ? '–' : '?');
+    const contagem = st.requerimento ? '–' : st.ativos ? `${st.feitos}/${st.ativos} feitos` : nTotal > 0 ? `0/${nTotal}` : (p.idCamara ? '–' : '?');
     const dica     = st.estado === 'pendente' ? `${st.ativos - st.feitos} destaque(s) ativo(s) sem análise gerada`
                    : st.estado === 'pronto' ? 'Todos os destaques ativos estão com a análise gerada'
+                   : st.requerimento ? `Requerimento de urgência: não recebe destaque (os destaques estão no ${rotuloProjetoUrgenciado(p)})`
                    : nTotal ? 'Nenhum destaque ativo (retirados, prejudicados ou já votados)' : 'Sem destaques';
 
     // Ementa da API; se ainda não veio, usa a ementa extraída do PDF; só então
@@ -1034,7 +1052,8 @@ function renderizarDestaques() {
     return;
   }
 
-  const todos  = Array.isArray(prop.destaques) ? prop.destaques : [];
+  // requerimento de urgência: os destaques gravados antes desta correção eram do projeto urgenciado
+  const todos  = ehRequerimentoUrgencia(prop) ? [] : (Array.isArray(prop.destaques) ? prop.destaques : []);
   const ativos = todos.filter(d => d.ativo);
   const exibir = app.filtroAtual === 'ativos' ? ativos : todos;
 
@@ -1046,6 +1065,10 @@ function renderizarDestaques() {
     ? `Atualizado: ${new Date(prop.ultimaSync).toLocaleTimeString('pt-BR', {hour:'2-digit',minute:'2-digit'})}`
     : '';
 
+  if (ehRequerimentoUrgencia(prop)) {
+    lista.innerHTML = `<div class="empty-state"><p>Requerimento de urgência não recebe destaque. Os destaques estão no ${rotuloProjetoUrgenciado(prop)}.</p></div>`;
+    return;
+  }
   if (!exibir.length) {
     lista.innerHTML = prop.ultimaSync
       ? `<div class="empty-state"><p>Nenhum destaque ${app.filtroAtual === 'ativos' ? 'ativo' : ''} para esta proposição.</p></div>`
