@@ -100,7 +100,11 @@
         </div>
         <div class="dest-auto-bar" id="dest-auto-bar" style="display:none">
           <span id="dest-auto-texto" class="dest-auto-texto"></span>
-          <button id="btn-atualizar-todos" class="btn-atualizar-todos" title="Conferir agora os destaques de todos os itens na Câmara">↻ Atualizar todos</button>
+          <div class="dest-auto-controles">
+            <label class="dest-auto-intervalo" title="De quanto em quanto tempo os destaques são conferidos na Câmara (30 a 600 s; 0 desliga)">a cada
+              <input type="number" id="dest-auto-seg" class="dest-auto-seg" min="0" max="600" step="10" value="120"> s</label>
+            <button id="btn-atualizar-todos" class="btn-atualizar-todos" title="Conferir agora os destaques de todos os itens na Câmara">↻ Atualizar todos</button>
+          </div>
         </div>
         <div id="lista-proposicoes" class="lista-proposicoes">
           <div class="empty-state">
