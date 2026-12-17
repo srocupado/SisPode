@@ -935,11 +935,13 @@ async function atualizarDestaques() {
 
 // ---------- RENDERIZAÇÃO ----------
 // Lista lateral pela urgência (17/12/2026; pedido da equipe, "na hora H"): no topo, os itens com destaque ATIVO —
-// vermelho enquanto houver destaque ativo sem explicação e orientação, verde quando todos estão feitos —; abaixo, em
+// vermelho enquanto houver destaque ativo sem explicação e votos Sim/Não (a IA ainda não gerou), verde quando todos estão feitos —; abaixo, em
 // cinza, os itens sem destaque ou com todos inativos (retirados, prejudicados, votados). Dentro de cada grupo, a ordem
 // da pauta. Feito = explicação e orientação preenchidas.
 function destaqueFeito(d) {
-  return !!(String(d?.explicacao || '').trim() && String(d?.orientacao || '').trim());
+  // feito = análise gerada: a IA preencheu explicação, voto Sim e voto Não (a orientação não é exigida — pedido de 17/12/2026)
+  const t = v => !!String(v || '').trim();
+  return t(d?.explicacao) && t(d?.votoSim) && t(d?.votoNao);
 }
 function estadoDestaquesItem(p) {
   const ativos = (Array.isArray(p?.destaques) ? p.destaques : []).filter(d => d.ativo);
@@ -991,8 +993,8 @@ function renderizarProposicoesSidebar() {
     const nTotal   = dests.length;
     const st       = estadoDestaquesItem(p);
     const contagem = st.ativos ? `${st.feitos}/${st.ativos} feitos` : nTotal > 0 ? `0/${nTotal}` : (p.idCamara ? '–' : '?');
-    const dica     = st.estado === 'pendente' ? `${st.ativos - st.feitos} destaque(s) ativo(s) sem explicação e orientação`
-                   : st.estado === 'pronto' ? 'Todos os destaques ativos estão feitos (explicação e orientação)'
+    const dica     = st.estado === 'pendente' ? `${st.ativos - st.feitos} destaque(s) ativo(s) sem análise gerada`
+                   : st.estado === 'pronto' ? 'Todos os destaques ativos estão com a análise gerada'
                    : nTotal ? 'Nenhum destaque ativo (retirados, prejudicados ou já votados)' : 'Sem destaques';
 
     // Ementa da API; se ainda não veio, usa a ementa extraída do PDF; só então
@@ -2703,6 +2705,8 @@ async function gerarExplicacaoIA() {
     }
 
     await salvarSessao(app.sessaoAtual);
+    // destaque gerado: o item da lista lateral muda de cor (e de posição) na hora
+    try { renderizarProposicoesSidebar(); } catch (_) {}
     mostrarToast('Análise gerada com sucesso!', 'sucesso');
 
   } catch (err) {
@@ -3189,7 +3193,7 @@ async function fbSalvarDestaque(sessao, prop, d) {
 
 /** Salva localmente + PATCH granular do destaque no Firebase. */
 async function salvarDestaque(sessao, prop, d) {
-  // a cor e a posição do item na lista lateral acompanham o destaque feito (explicação e orientação)
+  // a cor e a posição do item na lista lateral acompanham o destaque feito (explicação e votos Sim/Não)
   try { if (sessao === app.sessaoAtual) renderizarProposicoesSidebar(); } catch (_) {}
   await salvarSessaoLocal(sessao);
   try {
