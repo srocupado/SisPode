@@ -31,5 +31,6 @@ ok(!complementarComPautaOficial(semReq, api).some(x => x.chave === 'REQ-4705-202
 const an = fs.readFileSync(path.join(RAIZ, 'analise.js'), 'utf8'), wk = fs.readFileSync(path.join(RAIZ, 'bot', 'src', 'worker.js'), 'utf8');
 ok(/if \(sessaoOficial\?\.eventoId\) await complementarItensPautaOficial\(parsed, sessaoOficial\.eventoId\);/.test(an), 'importação da pauta (extensão e bot) completa pela pauta oficial');
 ok(/await complementarItensPautaOficial\(parsed, ev\.id\);/.test(wk), 'pauta republicada (bot) também');
+ok(/it\.ordem == null && it\.origemPautaOficial\) \? '' :/.test(an), 'PDF institucional: o OBJ sai sem número (não repete o do item seguinte)');
 console.log(falhas ? `\n${falhas} falha(s).` : '\nTudo passou.');
 process.exit(falhas ? 1 : 0);

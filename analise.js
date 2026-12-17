@@ -6958,7 +6958,9 @@ function _htmlImpressaoPautaPlenario(pauta, logoDataUrl, renumerar, opts = {}) {
   const avulsa = !!opts.avulsa;
   // Numeração: ao exportar um subconjunto selecionado, renumera de 1; do
   // contrário usa o nº da tela (it.ordem).
-  const num = (it, i) => (avulsa ? '' : (renumerar ? i + 1 : (it.ordem ?? i + 1)) + '. ');
+  // Item que o PDF da Câmara não numera (OBJ vindo da pauta oficial, 17/12/2026) sai sem número: com a posição
+  // (i + 1), repetia o número do item seguinte ("4. OBJ 2/2026" e "4. PL 3024/2026").
+  const num = (it, i) => (avulsa || (!renumerar && it.ordem == null && it.origemPautaOficial) ? '' : (renumerar ? i + 1 : (it.ordem ?? i + 1)) + '. ');
   const itens = pauta.itens || [];
   const placeholder = st => st === 'erro' ? 'Falha ao gerar análise.' : st === 'gerando' ? 'Análise em processamento.' : 'Análise não gerada.';
   // O título já inclui o período ("Pauta — <período>"); não repetir o período
