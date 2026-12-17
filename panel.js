@@ -712,11 +712,48 @@ async function carregarMetadadosProposicoes() {
         console.warn(`Erro ao buscar ${prop.chave}:`, e.message);
       }
     }));
-    await salvarSessao(sess);
+    // Só os dados da Câmara, campo a campo (17/12/2026): antes era um PUT da sessão inteira, e a explicação que um
+    // colega gravasse durante esta busca (~30 s) era apagada pela cópia desatualizada.
+    await salvarSessaoLocal(sess);
+    fbSalvarMetadados(sess)
+      .then(() => atualizarStatusSync('ok'))
+      .catch(e => { console.warn('Firebase indisponível:', e.message); atualizarStatusSync('offline'); });
   } finally {
     _opsSessaoEmVoo--;
   }
   renderizarProposicoesSidebar();
+}
+
+const CAMPOS_METADADOS_PROPOSICAO = ['idCamara', 'ementa', 'autor', 'statusDesc'];
+/**
+ * Grava no Firebase só ementa, autor, situação e id da Câmara de cada proposição, num PATCH multi-caminho no nó da
+ * sessão, achando cada uma pela chave na versão do servidor. Sessão que não está no servidor: grava inteira (não há
+ * trabalho de ninguém a perder). Proposição que não está no servidor: entra no fim da lista, sem tocar nas outras.
+ */
+async function fbSalvarMetadados(sess) {
+  const base = `${FIREBASE_URL}/sessoes/${encodeURIComponent(sess.id)}`;
+  const rs = await fetch(`${base}.json?shallow=true`);
+  if (!rs.ok) throw new Error(`Firebase HTTP ${rs.status}`);
+  if (!(await rs.json())) return fbSalvar(sess);
+  const rp = await fetch(`${base}/proposicoes.json`);
+  if (!rp.ok) throw new Error(`Firebase HTTP ${rp.status}`);
+  const remotas = await rp.json();
+  const porChave = new Map(fbEntradas(remotas).filter(([, p]) => p && p.chave).map(([k, p]) => [p.chave, [k, p]]));
+  const upd = {};
+  let prox = fbProximaPosicao(remotas);
+  for (const p of sess.proposicoes) {
+    if (!p || !p.chave) continue;
+    const r = porChave.get(p.chave);
+    if (!r) { upd[`proposicoes/${prox++}`] = p; continue; }
+    const [k, rem] = r;
+    for (const c of CAMPOS_METADADOS_PROPOSICAO) {
+      if (p[c] == null) continue;   // a busca falhou: não apaga o que o servidor tem
+      if (rem[c] !== p[c]) upd[`proposicoes/${k}/${c}`] = p[c];
+    }
+  }
+  if (!Object.keys(upd).length) return;
+  const r = await fetch(`${base}.json`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd) });
+  if (!r.ok) throw new Error(`Firebase HTTP ${r.status}`);
 }
 
 async function adicionarProposicaoManual() {
