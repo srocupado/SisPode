@@ -108,13 +108,15 @@ async function senadoTextos(codigoMateria) {
  *     plv:              { rotulo:'PLV 10/2026', url, data, fonte }             // Câmara; senão Senado (texto final)
  *     relatorioSenado:  { rotulo:'Relatório Legislativo', url, data, fonte }   // fallback do parecer
  *     original:         { rotulo:'MPV 1366/2026', url, fonte:'Câmara' }        // texto do Executivo
+ *     ems:              { rotulo:'EMS 17/2026', url, data, especie }        // retorno do Senado: emenda(s) ao PLV
+ *     autografoCamara:  { rotulo:'Autógrafo', url, data }                    // PLV como a Câmara o enviou ao Senado
  *     temPLV:           boolean
  *     avisos:           [string]   // problemas
  *     notas:            [string]   // ausências normais
  *   }
  */
 async function resolverDocumentosMPV({ idCamara, sigla = 'MPV', numero, ano, chave }) {
-  const out = { par: null, plv: null, relatorioSenado: null, original: null, temPLV: false, avisos: [], notas: [] };
+  const out = { par: null, plv: null, relatorioSenado: null, original: null, ems: null, autografoCamara: null, temPLV: false, avisos: [], notas: [] };
   const rot = chave || `${sigla} ${numero}/${ano}`;
 
   // ---- Câmara: relacionadas → PAR e PLV; detalhe → inteiro teor ----
@@ -144,6 +146,27 @@ async function resolverDocumentosMPV({ idCamara, sigla = 'MPV', numero, ano, cha
         }
       }
       if (faltando.length) out.notas.push(`Sem ${faltando.join(' nem ')} entre as ${rel.length} relacionadas na Câmara — procurado no Senado.`);
+      // RETORNO DO SENADO (17/12/2026; MPV 1393/2026): a Câmara aprovou o PLV, o Senado o aprovou com emenda e a
+      // matéria voltou — o que a Câmara vota é a emenda do Senado (EMS, entre as relacionadas). Para o cotejo, o
+      // autógrafo do PLV que a Câmara enviou ao Senado (tramitação: "Apresentação do autógrafo", depois da última
+      // "A matéria vai ao Senado Federal").
+      const ems = maisRecente('EMS');
+      if (ems) {
+        try {
+          const de = await fetch(`${MPV_API_CAMARA}/proposicoes/${ems.id}`);
+          const dd = de.ok ? (await de.json()).dados || {} : {};
+          if (dd.urlInteiroTeor) out.ems = { rotulo: `EMS ${ems.numero}/${ems.ano}`, url: dd.urlInteiroTeor, data: String(dd.dataApresentacao || '').slice(0, 10), fonte: 'Câmara', id: ems.id };
+          else out.avisos.push(`EMS ${ems.numero}/${ems.ano} consta na Câmara mas sem inteiro teor.`);
+          const rt = await fetch(`${MPV_API_CAMARA}/proposicoes/${idCamara}/tramitacoes`);
+          const trs = rt.ok ? ((await rt.json()).dados || []).slice().sort((a, b) => String(a.dataHora).localeCompare(String(b.dataHora)) || (a.sequencia || 0) - (b.sequencia || 0)) : [];
+          let ida = -1;
+          trs.forEach((t, i) => { if (/vai ao Senado Federal/i.test(t.despacho || '')) ida = i; });
+          const aut = trs.slice(ida + 1).find(t => /Apresenta[çc][ãa]o do aut[óo]grafo/i.test(t.despacho || '') && t.url);
+          if (aut) out.autografoCamara = { rotulo: 'Autógrafo', url: aut.url, data: String(aut.dataHora || '').slice(0, 10), fonte: 'Câmara' };
+          const of = trs.slice(ida + 1).map(t => String(t.despacho || '')).find(d => /Senado Federal aprovou/i.test(d)) || '';
+          out.ems && (out.ems.especie = /substitutivo/i.test(of.split(/Projeto/i)[0]) ? 'Substitutivo do Senado Federal' : /com emendas\b/i.test(of) ? 'Emendas do Senado Federal' : 'Emenda do Senado Federal');
+        } catch (e) { out.avisos.push(`EMS da MPV não lida na Câmara (${e.message}).`); }
+      }
     } catch (e) { out.avisos.push(`Câmara indisponível ao procurar PAR/PLV (${e.message}).`); }
   } else {
     out.avisos.push('Sem id da MPV na Câmara — PAR/PLV não procurados lá.');

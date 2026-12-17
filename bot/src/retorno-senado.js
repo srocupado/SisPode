@@ -23,7 +23,8 @@ function retornoSenadoDeTramitacoes(trs) {
   for (const t of lista.slice(ida + 1)) {
     const s = txt(t);
     if (/(remessa|vai)\s+à\s+sanção|transformad[oa]\s+n[oa]\s+(lei|norma)/i.test(s)) { ret = null; continue; }
-    const of = s.match(/Senado Federal aprovou,?\s*(.{0,120}?),?\s+o\s+Projeto/i);
+    // "aprovou, com emenda,o Projeto de Lei de Conversão" (MPV 1393/2026): o espaço antes do "o" pode faltar
+    const of = s.match(/Senado Federal aprovou,?\s*(.{0,120}?),?\s*o\s+Projeto/i);
     if (of) {
       const termos = of[1];
       const especie = /substitutivo/i.test(termos) ? 'Substitutivo do Senado Federal'
@@ -31,7 +32,7 @@ function retornoSenadoDeTramitacoes(trs) {
         : /emenda\b/i.test(termos) ? 'Emenda do Senado Federal' : null;
       if (especie) { ret = { especie, data: String(t.dataHora || '').slice(0, 10) }; continue; }
     }
-    if (!ret && /Apresentação d[ae]\s+(a\s+)?(EMS\b|Emenda\/Substitutivo do Senado)/i.test(s)) {
+    if (!ret && /Apresentação d[ae]\s+(a\s+)?(EMS\b|Emenda\/Substitutivo do Senado)|Recebido o Autógrafo da EMS\b/i.test(s)) {
       ret = { especie: 'Emendas do Senado Federal', data: String(t.dataHora || '').slice(0, 10) };
     }
   }
@@ -40,10 +41,10 @@ function retornoSenadoDeTramitacoes(trs) {
 
 /**
  * "Emenda do Senado Federal" / "Emendas …" / "Substitutivo …" do item do anúncio ({ sigla, numero, ano, alvo? }),
- * ou ''. Urgência (alvo), MPV, PEC e requerimento seguem como antes.
+ * ou ''. Urgência (alvo), PEC e requerimento seguem como antes; a MPV que volta do Senado com emenda ao PLV entra.
  */
 async function especieDoItem(it) {
-  if (!it || it.alvo || ['MPV', 'PEC', 'REQ', 'REC'].includes(it.sigla)) return '';
+  if (!it || it.alvo || ['PEC', 'REQ', 'REC'].includes(it.sigla)) return '';
   try {
     const lista = (await getJson(`${API}/proposicoes?siglaTipo=${it.sigla}&numero=${it.numero}&ano=${it.ano}&itens=5`)).dados || [];
     if (!lista[0]) return '';

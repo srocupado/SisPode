@@ -40,6 +40,7 @@ const A = new Function('console', 'resolverMPVDeclarando', 'buscarEmendasSenadoE
   ${trecho(/const CENARIO_MPV_8A = [^\n]+/)}
   ${trecho(/const CENARIO_MPV_8B = [^\n]+/)}
   ${trecho(/const CENARIO_MPV_8B_PROPOSTO = [^\n]+/)}
+  ${trecho(/const CENARIO_MPV_8C = [^\n]+/)}
   ${trecho(/const TIPOS_MPV = [^\n]+/)}
   ${trecho(/const REGRA_ARGUMENTOS = [^\n]+/)}
     ${trecho(/const FORMATO_PADRAO_NOTA = [^\n]+/)}
@@ -57,7 +58,7 @@ const A = new Function('console', 'resolverMPVDeclarando', 'buscarEmendasSenadoE
   ${trecho(/function extrairNumerosEmendas\([\s\S]*?\n}/)}
   ${trecho(/function validarEmendasCitadas\([\s\S]*?\n}/)}
   function promptPDL() { throw new Error('promptPDL não deveria ser chamado para MPV'); }
-  return { CENARIO_MPV_8A, CENARIO_MPV_8B, CENARIO_MPV_8B_PROPOSTO, TIPOS_OPERATIVOS, classificarCenario, operativosAtuais,
+  return { CENARIO_MPV_8A, CENARIO_MPV_8B, CENARIO_MPV_8B_PROPOSTO, CENARIO_MPV_8C, TIPOS_OPERATIVOS, classificarCenario, operativosAtuais,
            desatualizacaoOperativa, escolherDocumentos, montarPrompt, extrairNumerosEmendas, validarEmendasCitadas };
 `)(
   { log() {}, warn() {} },
@@ -75,7 +76,7 @@ const ORIG = { rotulo: 'MPV 1366/2026', url: 'https://camara/mpv', fonte: 'Câma
 const semPar = { comissoes: [], prlp: null, prle: null, sbtA: null, autografo: null, prlEspecial: null, sbtAEspecial: null };
 const itemMPV = (mpvRes, extra = {}) => ({
   tipoCategoria: 'projeto', sigla: 'MPV', numero: 1366, ano: 2026, chave: 'MPV 1366/2026', ementa: 'Dispõe sobre…',
-  enriquecimento: { idProposicao: 2632300, urlInteiroTeor: ORIG.url, pareceresPlenario: semPar, apensadosPodemos: [], mpv: mpvRes, ...extra },
+  enriquecimento: { idProposicao: 2632300, urlInteiroTeor: ORIG.url, pareceresPlenario: semPar, apensadosPodemos: [], mpv: mpvRes && { ems: null, ...mpvRes }, ...extra },
 });
 
 (async () => {
@@ -260,6 +261,22 @@ const itemMPV = (mpvRes, extra = {}) => ({
       ok(s.notas.some(a => /Sem PAR nem PLV entre as \d+ relacionadas na Câmara/.test(a)),
          `a Câmara é relatada numa linha só: "${s.notas.find(a => /relacionadas/.test(a))}"`);
     }
+  }
+
+  console.log('\n== Cenário 8c: a MPV voltou do Senado com emenda ao PLV (MPV 1393/2026, 17/12/2026) ==');
+  {
+    const EMS = { rotulo: 'EMS 17/2026', url: 'https://camara/ems', data: '2026-12-16', especie: 'Emenda do Senado Federal', fonte: 'Câmara' };
+    const AUT = { rotulo: 'Autógrafo', url: 'https://camara/autografo', data: '2026-12-16', fonte: 'Câmara' };
+    const it8c = itemMPV({ par: PAR, plv: { ...PLV, rotulo: 'PLV 17/2026' }, relatorioSenado: null, original: ORIG, temPLV: true, avisos: [], ems: EMS, autografoCamara: AUT });
+    const d = await A.escolherDocumentos(it8c);
+    ok(d[0].tipo === 'EMS' && d[0].mpv && d[0].url === EMS.url && /^Emenda do Senado Federal ao PLV 17\/2026 \(EMS 17\/2026 de 16\/12\/2026\)$/.test(d[0].rotulo), `a emenda do Senado é o documento em votação: ${d[0].rotulo}`);
+    ok(d.some(x => x.tipo === 'AUTOGRAFO' && x.url === AUT.url) && !d.some(x => ['PAR_CMMPV', 'PLV', 'MPV_TEOR'].includes(x.tipo)), 'o texto-base é o autógrafo do PLV que a Câmara enviou (o PAR e o texto do Executivo saem)');
+    ok(A.classificarCenario(d) === A.CENARIO_MPV_8C, `cenário: ${A.classificarCenario(d)}`);
+    const pr = A.montarPrompt(it8c, d);
+    ok(/MEDIDA PROVISÓRIA que volta do Senado/.test(pr) && /SOMENTE as emendas do Senado ao PLV/.test(pr) && /Redação aprovada pela Câmara/.test(pr), 'o prompt diz que só a emenda do Senado está em votação e pede a redação que a Câmara enviou');
+    ok(A.operativosAtuais(it8c).some(o => o.tipo === 'EMS' && o.url === EMS.url), 'a emenda do Senado conta como texto operativo: a nota feita sobre o PLV fica "desatualizada" e é refeita');
+    const sem = itemMPV({ par: PAR, plv: PLV, relatorioSenado: null, original: ORIG, temPLV: true, avisos: [] });
+    ok((await A.escolherDocumentos(sem))[0].tipo === 'PAR_CMMPV', 'sem emenda do Senado, segue o 8b de sempre');
   }
 
   console.log('\n== conferência contra o PAR 1/2026 REAL (PDF da Câmara, 55 págs) ==');
