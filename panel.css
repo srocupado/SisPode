@@ -224,6 +224,16 @@ body {
 }
 .prop-item.active .prop-item-count { background: var(--accent); color: white; }
 
+/* Urgência dos destaques (17/12/2026): vermelho = há destaque ativo por fazer; verde = todos feitos; cinza = nenhum ativo */
+.prop-item.prop-pendente { border-left: 3px solid #e05252; }
+.prop-item.prop-pendente .prop-item-count { background: rgba(224,82,82,0.18); color: #ff9b9b; font-weight: 700; }
+.prop-item.prop-pronto { border-left: 3px solid #2fb36f; }
+.prop-item.prop-pronto .prop-item-count { background: rgba(47,179,111,0.18); color: #7fe0aa; font-weight: 700; }
+.prop-item.prop-sem { opacity: .55; }
+.prop-item.prop-sem:hover, .prop-item.prop-sem.active { opacity: 1; }
+.prop-separador { font-size: 10px; text-transform: uppercase; letter-spacing: .4px; color: var(--text-dim);
+  margin: 10px 4px 4px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); }
+
 /* Marcador de item de Redação Final (apreciação de texto final, não mérito) */
 .prop-item-rf {
   font-size: 9px;
