@@ -140,7 +140,7 @@ const J = x => JSON.stringify(x);
   ok(r2.apagadas.length === 0 && r2.r.abortado, 'registro de avulsas ilegível: a varredura não apaga nada');
   // o PDF avulso
   const html = fn('_htmlImpressaoPautaPlenario');
-  ok(/const num = \(it, i\) => \(avulsa \? '' :/.test(html) && /const indice = itens\.length && !avulsa \?/.test(html) && /\$\{avulsa \? 'Nota Técnica' : 'Pauta de Plenário'\}/.test(html),
+  ok(/const num = \(it, i\) => \(avulsa (?:\|\| [^?]+)?\? '' :/.test(html) && /const indice = itens\.length && !avulsa \?/.test(html) && /\$\{avulsa \? 'Nota Técnica' : 'Pauta de Plenário'\}/.test(html),
     'PDF avulso: sem índice, sem número de ordem, título "Nota Técnica" (o resto do documento institucional igual)');
   const abrir = fn('abrirItemAvulso');
   ok(/origem: 'avulsa'/.test(abrir) && /analista: solicitante \|\| ''/.test(abrir) && /tipoCategoria: 'projeto'/.test(abrir), 'item avulso: pauta marcada como avulsa, quem pede é o Responsável');
