@@ -41,7 +41,7 @@ function iniciarEspiaoCosev({ api, admin, grupo = null, log = console.log } = {}
   const enviarMudanca = (txt) => Promise.all([...new Set([grupo, admin].filter(Boolean))].map(d => enviarA(d, txt)));
   const enviarDump    = (txt) => enviarA(admin, txt);
 
-  let prev = { sessao: null, oddIni: null, oddFim: null, itensSig: null, votId: null, painelMsg: null };
+  let prev = { sessao: null, oddIni: null, oddFim: null, itensSig: null, votId: null, painelMsg: null, teste: null };
   let dumpouSessao = false, dumpouVotacao = false, dumpouNominal = false;
   let primeiraLeitura = true;   // snapshot de arranque (confirma "estou no ar")
 
@@ -69,6 +69,12 @@ function iniciarEspiaoCosev({ api, admin, grupo = null, log = console.log } = {}
         ];
         if (sess?.votacao) linhas.push(`🗳 votação em curso [${sess.votacao.tipoVotacao || '?'}] ${sess.votacao.titulo}`);
         await enviarDump(`🕵️ cosev — espião no ar (arranque). Estado atual:\n\n${linhas.join('\n')}`);
+      }
+
+      // --- sessão de TESTE no painel (18/12/2026): ignorada pelo bot; o admin fica sabendo, uma vez por sessão ---
+      if (sess?.teste && sess.numSessao !== prev.teste) {
+        prev.teste = sess.numSessao;
+        await enviarDump(`🧪 cosev — sessão de TESTE no painel (nº ${sess.numSessao ?? '?'} · "${sess.nome || ''}"): ignorada, nada vai ao grupo.`);
       }
 
       // --- sessão abriu/fechou ---

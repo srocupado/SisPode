@@ -62,6 +62,15 @@ async function statusPlenario() {
  * Sem sessão: corpo vazio (ou envelope sem sessaoAtual).
  * @returns {Promise<{aberta:boolean, numSessao?, nome?, tipo?, inicio?, casa?, deliberativa?, raw?}|null>}
  */
+/**
+ * Sessão de TESTE do painel (18/12/2026: a Secretaria abriu "TESTE TESTE SESSÃO 999", nº 999, e o bot anunciou no
+ * grupo como sessão aberta). O nome a denuncia: TESTE, SIMULAÇÃO, TREINAMENTO ou HOMOLOGAÇÃO. É tratada como "sem
+ * sessão": nada de aviso de abertura, presença, quórum ou faltantes.
+ */
+function ehSessaoDeTeste(nome) {
+  return /\b(testes?|simula[cç][aã]o|treinamento|homologa[cç][aã]o)\b/i.test(String(nome || ''));
+}
+
 async function sessaoAtual() {
   const r = await leituraDaSessao();
   return r.falha || r.semResposta ? null : r;
@@ -76,6 +85,8 @@ async function leituraDaSessao() {
   const n = s.sessaoAtual || null;
   if (!n) return { aberta: false };
   const nome = n.nomSessao || '';
+  // sessão de teste do painel = não há sessão (fica o nº e o nome para quem quiser registrar)
+  if (ehSessaoDeTeste(nome)) return { aberta: false, teste: true, numSessao: n.numSessao ?? null, nome };
   // VOTAÇÃO EM CURSO: quando o painel abre uma votação, a resposta ganha um
   // irmão "votacaoAtual" (descoberto ao vivo em 15/07):
   //   { tipo:"Votacao", idVotacao:13846, tituloVotacao:"REQ Nº 3803/2026 -
@@ -124,4 +135,4 @@ async function itensEmVotacao() {
   }));
 }
 
-module.exports = { statusPlenario, sessaoAtual, leituraDaSessao, itensEmVotacao, PRESENCA, SESSAO, ITENS };
+module.exports = { statusPlenario, sessaoAtual, leituraDaSessao, itensEmVotacao, ehSessaoDeTeste, PRESENCA, SESSAO, ITENS };
