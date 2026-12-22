@@ -74,12 +74,41 @@ const pagina = (num, dia, mes, ano, pub, extra = '') => Buffer.from(
   const meio = mp.prazos('2026-03-10');
   ok(meio.emendasFim === '2026-03-16' && meio.sobrestamento === mp.somarDias('2026-03-10', 45) && meio.eficaciaFim === mp.somarDias('2026-03-10', 59),
     'fora do recesso: dias corridos (emendas +6, sobrestamento +45, eficácia +59)');
-  const julho = mp.prazos('2026-07-10');
-  ok(julho.emendasFim === '2026-07-16' && julho.sobrestamento === '2026-09-07' && julho.eficaciaFim === '2026-09-21',
-    'atravessando o recesso de julho (18 a 31/7): 14 dias a mais nos prazos constitucionais; o de emendas não muda');
-  ok(mp.emRecesso('2026-07-18') && mp.emRecesso('2026-12-23') && mp.emRecesso('2027-01-15') && mp.emRecesso('2027-02-01') &&
-     !mp.emRecesso('2026-07-17') && !mp.emRecesso('2026-08-01') && !mp.emRecesso('2026-12-22') && !mp.emRecesso('2027-02-02'),
-    'recesso: 18 a 31/7 e 23/12 a 1º/2');
+  // Prazos OFICIAIS (legis.senado.leg.br, processo/prazo, lidos em 22/12/2026): o Congresso só os divulga no fim do
+  // dia, depois do aviso; o cálculo tem de dar o mesmo. [MP, DOU, início e fim das emendas, fim da eficácia, dias]
+  const oficiais = [
+    ['1.408/2026 (véspera do recesso)', '2026-12-19', '2026-12-19', '2027-02-04', '2027-03-29', 60],
+    ['1.405/2026 (sem recesso no prazo de emendas)', '2026-12-04', '2026-12-04', '2026-12-10', '2027-03-14', 60],
+    ['1.407/2026', '2026-12-10', '2026-12-10', '2026-12-16', '2027-03-20', 60],
+    ['1.329/2025 (véspera do recesso)', '2025-12-19', '2025-12-19', '2026-02-04'],
+    ['1.331/2025 (no recesso; o 6º dia é sábado)', '2025-12-23', '2026-02-02', '2026-02-09', '2026-06-01', 120],
+    ['1.335/2026 (no recesso, em janeiro)', '2026-01-23', '2026-02-02', '2026-02-09', '2026-06-01', 120],
+    ['1.202/2023 (no recesso)', '2023-12-29', '2024-02-02', '2024-02-07', '2024-05-31', 120],
+    ['1.286/2024 (2/2 foi domingo: a volta é dia 3)', '2024-12-31', '2025-02-03', '2025-02-10', '2025-06-02', 120],
+    ['1.279/2024 (22/12 foi domingo: o dia 23 ainda conta)', '2024-12-17', '2024-12-17', '2024-12-23'],
+    ['1.403/2026 (vence no domingo)', '2026-11-30', '2026-11-30', '2026-12-07'],
+    ['1.206/2024 (vence no Carnaval)', '2024-02-06', '2024-02-06', '2024-02-15'],
+    ['1.347/2026 (vence na quinta-feira santa)', '2026-03-27', '2026-03-27', '2026-04-06'],
+    ['1.363/2026 (vence na sexta depois de Corpus Christi)', '2026-05-30', '2026-05-30', '2026-06-08'],
+    ['1.350/2026 (vence em 21/4)', '2026-04-15', '2026-04-15', '2026-04-22'],
+    ['1.306/2025 (véspera do recesso de julho)', '2025-07-17', '2025-07-17', '2025-08-06', '2025-11-13', 120],
+    ['1.376/2026 (julho; 1º/8 foi sábado)', '2026-07-15', '2026-07-15', '2026-08-06', '2026-11-11', 120],
+  ];
+  for (const [nome, dou, ini, fim, efic, dias] of oficiais) {
+    const z = mp.prazos(dou);
+    // o oficial de MP já prorrogada é o dos 120 dias: sem recesso no meio, são 60 a mais que o calculado
+    const eficOk = !efic || (dias === 60 ? z.eficaciaFim === efic : mp.somarDias(z.eficaciaFim, 60) === efic);
+    ok(z.emendasIni === ini && z.emendasFim === fim && eficOk, `prazo oficial da MP ${nome}${z.emendasFim === fim ? '' : ` — deu ${z.emendasFim}, é ${fim}`}`);
+  }
+  ok(mp.prazos('2026-12-19').sobrestamento === '2027-03-15' && mp.prazos('2026-11-04').sobrestamento === '2026-12-19', 'sobrestamento: o oficial da 1.408 (15/03/2027) e o da 1.399 (19/12/2026)');
+  const noRecesso = ['2026-12-23', '2026-12-31', '2027-01-15', '2027-02-01', '2027-02-02'].map(d => mp.prazos(d));
+  ok(noRecesso.every(z => z.sobrestamento === '2027-03-19' && z.eficaciaFim === '2027-04-02' && z.emendasIni === '2027-02-02' && z.emendasFim === '2027-02-11'),
+    'publicada em qualquer dia do recesso: os mesmos prazos de quem é publicada em 2/2 (emendas pulam o Carnaval de 2027)');
+  ok(mp.emRecesso('2025-07-18') && mp.emRecesso('2026-12-23') && mp.emRecesso('2027-01-15') && mp.emRecesso('2027-02-01') &&
+     !mp.emRecesso('2026-07-17') && mp.emRecesso('2026-08-02') && !mp.emRecesso('2026-08-03') && !mp.emRecesso('2025-08-01') && !mp.emRecesso('2026-12-22') && !mp.emRecesso('2027-02-02'),
+    'recesso: 18 a 31/7 e 23/12 a 1º/2; a volta que cai em fim de semana passa ao dia útil');
+  ok(mp.mensagemGrupo({ numero: '1409', ano: 2026, ementa: 'X.', dataPublicacao: '2026-12-29' }).includes('do dia *02/02/2027 até 11/02/2027.*'),
+    'mensagem para os deputados de MP publicada no recesso: o prazo de emendas começa na volta, não na publicação');
 
   console.log('\n== 5. endereço e pedido ==');
   ok(mp.urlMP(1404, 2026) === 'https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/mpv/mpv1404.htm', 'MP de 2026 → pasta _ato2023-2026');
