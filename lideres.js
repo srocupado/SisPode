@@ -2830,10 +2830,10 @@ async function apurarAutoriasDaMensagem({ silencioso = false } = {}) {
 async function completarAssinaturas({ silencioso = false } = {}) {
   const reuniao = app.reuniao;
   if (!reuniao?.itens?.length) return { mudou: false, incertos: [] };
-  coletarEdicoes();
+  const foto = fotografarEdicoes();
   const r = await apurarAutoriasDaMensagem({ silencioso });
   if (r.mudou && app.reuniao === reuniao) {
-    renderizarTabela();
+    redesenharComEdicoes(foto);
     atualizarSidebar();
     await salvarReuniao({ auto: true }).catch(() => null);
   }
@@ -3214,6 +3214,40 @@ function coletarEdicoes() {
   });
 }
 
+// Tarefa de fundo que muda os itens e depois redesenha a tabela (22/12/2026). Reler TODAS as células no fim devolvia aos
+// itens o texto antigo por cima do dado novo da Câmara (reunião salva em versão anterior reabria com a situação velha);
+// não reler nada descartava o que a pessoa tivesse digitado enquanto isso. Fotografa-se a tabela no começo e, no fim, só
+// voltam as células que mudaram desde a foto.
+const chaveCelula = el => `${el.dataset.chave}|${el.dataset.campo}`;
+/** Recolhe o que está digitado e devolve a foto das células. */
+function fotografarEdicoes() {
+  coletarEdicoes();
+  return new Map([...document.querySelectorAll('.lid-edit')].map(el => [chaveCelula(el), el.textContent]));
+}
+/** Recolhe só o que a pessoa mudou desde a foto e redesenha; quem está digitando continua na mesma célula e posição. */
+function redesenharComEdicoes(foto) {
+  document.querySelectorAll('.lid-edit').forEach(el => {
+    if (foto.get(chaveCelula(el)) === el.textContent) return;
+    const it = app.reuniao?.itens.find(x => x.chave === el.dataset.chave);
+    if (it) it[el.dataset.campo] = el.textContent.trim();
+  });
+  const foco = document.activeElement?.classList?.contains('lid-edit') ? document.activeElement : null;
+  const sel = foco && window.getSelection?.();
+  let pos = -1;
+  if (sel?.rangeCount && foco.contains(sel.focusNode)) {
+    const r = document.createRange(); r.selectNodeContents(foco); r.setEnd(sel.focusNode, sel.focusOffset);
+    pos = r.toString().length;
+  }
+  // `it` guarda o texto aparado: o espaço que a pessoa acabou de digitar no fim volta à célula, não se perde
+  const texto = foco?.textContent, celula = foco && chaveCelula(foco);
+  renderizarTabela();
+  const novo = foco && [...document.querySelectorAll('.lid-edit')].find(el => chaveCelula(el) === celula);
+  if (!novo) return;
+  novo.textContent = texto;
+  novo.focus();
+  if (pos >= 0 && novo.firstChild) { const r = document.createRange(); r.setStart(novo.firstChild, Math.min(pos, texto.length)); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+}
+
 async function carregarHistorico() {
   let reunioes = [];
   try { reunioes = await fbCarregar(); }
@@ -3333,6 +3367,7 @@ async function completarDadosFaltantes() {
   const alvo = (app.reuniao?.itens || []).filter(camposNovosFaltando);
   if (!alvo.length) return null;
   app._completando = (async () => {
+    const foto = fotografarEdicoes();
     const pesados = alvo.filter(precisaConsultarCamara);
     const leves = alvo.filter(it => !pesados.includes(it));
     if (pesados.length) mostrarToast(`Reunião salva antes das marcações do Podemos — atualizando ${pesados.length} proposição(ões) na Câmara…`, '');
@@ -3345,8 +3380,7 @@ async function completarDadosFaltantes() {
       atualizarProgresso(++feitos, pesados.length, 'Atualizando dados');
     });
     atualizarProgresso(0, 0);
-    coletarEdicoes();
-    renderizarTabela();
+    redesenharComEdicoes(foto);
     atualizarSidebar();
     // Grava a marca de versão: sem salvar, a cura rodaria de novo na próxima abertura.
     const salvo = await salvarReuniao({ auto: true }).catch(() => null);

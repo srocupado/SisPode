@@ -247,6 +247,21 @@ function ambiente({ ligado = true, respostas = [RESULTADO], ocupadoPor = 0, chav
     gravadas.length = 0;
     const r2 = await rodar({ id: 85715, data: '2026-12-10', hora: '16:00' }, null, false);
     ok(r2.existente && !r2.atualizada && !gravadas.length, 'sem `atualizar`, a pauta salva fica como está (o comportamento de antes)');
+    // 22/12/2026: matéria que a equipe incluiu à mão e que o PDF republicado não traz
+    {
+      const base = JSON.parse(JSON.stringify(salva.itens));
+      const manual = (sigla, numero, ordem) => ({ chave: `${sigla}-${numero}-2026`, sigla, numero: String(numero), ano: '2026', ordem, analista: 'Maria', adicionadoManualmente: true });
+      salva.itens.push(manual('PL', 7001, null), manual('PL', 7002, 2), manual('PL', 7003, 40), manual('PL', 9999, null));
+      const m = await rodar({ id: 85715, data: '2026-12-10', hora: '16:00' }, null, true);
+      const itens = gravadas[0].itens, pm = Object.fromEntries(itens.map(x => [x.chave, x]));
+      ok(['PL-7001-2026', 'PL-7002-2026', 'PL-7003-2026'].every(c => pm[c] && pm[c].analista === 'Maria' && pm[c].adicionadoManualmente) && itens.length === novaOrdem.length + 3, 'matéria incluída à mão pela equipe continua na pauta republicada, com o responsável');
+      ok(m.atualizada.saiu.join() === 'PL 2611/2021' && m.atualizada.mantidos.join() === 'PL 7001/2026,PL 7002/2026,PL 7003/2026', 'ela não é anunciada como "saiu"; vai na lista das mantidas');
+      ok(pm['PL-7002-2026'].ordem === null && pm['PL-7003-2026'].ordem === 40, 'número já usado pela versão nova não se repete; número livre é respeitado');
+      ok(pm['PL-9999-2026'].analista === 'Maria' && !pm['PL-9999-2026'].adicionadoManualmente && itens.filter(x => x.chave === 'PL-9999-2026').length === 1 && !m.atualizada.entrou.length, 'a que passou a constar do PDF deixa de ser "manual", sem duplicar e sem trocar de responsável');
+      const txt = A.textoResumo(EV, { ...RESULTADO, atualizada: m.atualizada });
+      ok(/saiu PL 2611\/2021\..*Mantive PL 7001\/2026, PL 7002\/2026, PL 7003\/2026, que a equipe incluiu à mão e não constam da versão republicada\./.test(txt), 'o resumo do grupo diz quais foram mantidas e por quê');
+      salva.itens = base; gravadas.length = 0;
+    }
     ctx.plenPdfDaSessao = async () => null;
     const r3 = await rodar({ id: 85715, data: '2026-12-10', hora: '16:00' }, null, true);
     ok(r3.existente && !r3.atualizada && !gravadas.length, 'sem o PDF novo na página da sessão, a pauta salva também fica como está');

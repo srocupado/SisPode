@@ -349,7 +349,8 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
         if (!state.pauta || state.pauta.id !== ja[0]) return { erro: `o painel não conseguiu abrir a pauta "${ja[0]}"` };
         // PAUTA REPUBLICADA (10/12/2026): a lista passa a ser a da versão nova. A matéria que continua fica com o
         // responsável e o que a equipe pôs nela; a nova herda o responsável de quem já a acompanhava ou entra no
-        // sorteio; a que saiu deixa a pauta (as notas ficam no banco, indexadas pela matéria). Sem o PDF novo na
+        // sorteio; a que saiu deixa a pauta (as notas ficam no banco, indexadas pela matéria). A que a EQUIPE incluiu
+        // à mão e não está no PDF fica (22/12/2026: antes saía, e o grupo lia que ela tinha saído da pauta). Sem o PDF novo na
         // página da sessão, fica a pauta como está.
         let atualizada = null;
         if (atualizarPauta) {
@@ -370,8 +371,16 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
               if (!velho) { novos.push(n); return n; }
               const it = { ...velho, ...n };
               if (String(velho.analista || '').trim()) it.analista = velho.analista;
+              delete it.adicionadoManualmente;   // agora está na pauta da Câmara: se sair dela depois, sai daqui também
               return it;
             });
+            const mantidos = state.pauta.itens.filter(it => it.adicionadoManualmente && !itens.some(x => x.chave === it.chave));
+            for (const m of mantidos) {
+              // no número que a equipe deu, se a versão nova não o usa; senão, no fim e sem número
+              const k = Number.isFinite(m.ordem) && !itens.some(x => x.ordem === m.ordem) ? itens.findIndex(x => Number.isFinite(x.ordem) && x.ordem > m.ordem) : -1;
+              if (k >= 0) itens.splice(k, 0, m);
+              else itens.push(itens.some(x => x.ordem === m.ordem) ? { ...m, ordem: null } : m);
+            }
             const saiu = state.pauta.itens.filter(it => !itens.some(x => x.chave === it.chave)).map(rot);
             const servidores = await carregarServidores();
             try { const r = await fetch(`${FIREBASE_URL}/pautas.json`); if (r.ok) herdarResponsaveis(novos, await r.json(), servidores); } catch (_) {}
@@ -383,7 +392,7 @@ async function rotinaPautaDaSessao({ perfil, sessao, pdf = null, chaves = null, 
             renderizarPauta();
             try { enriquecerItens(); } catch (_) {}
             try { await fbSalvarPauta(state.pauta); } catch (e) { return { erro: `a pauta republicada foi lida, mas não consegui gravá-la no banco (${e.message})` }; }
-            atualizada = { entrou: novos.map(rot), saiu };
+            atualizada = { entrou: novos.map(rot), saiu, ...(mantidos.length ? { mantidos: mantidos.map(rot) } : {}) };
           }
         }
         // pauta de antes de 03/12/2026 (ou gravada por versão antiga da extensão): garante a sessão dela em Destaques
