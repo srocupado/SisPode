@@ -473,10 +473,12 @@ async function proposicaoNaCamara(chave) {
   return undefined;
 }
 
-/** Lê a lista inteira na imagem das páginas. Devolve o mesmo que recuperarComIA, mais { imagem: true, semConferir: [n] }. */
+/** Lê a lista inteira na imagem das páginas. Devolve o mesmo que recuperarComIA, mais
+ *  { imagem: true, semConferir: [n], parouEm } — parouEm: primeiro item do bloco em que a IA deixou de responder (0 = leu até o fim). */
 async function lerListaComoImagem(itens, arquivo) {
   const doc = { kind: 'pdf', b64: bufParaBase64(await arquivo.arrayBuffer()), rotulo: 'Lista da Reunião de Líderes (PDF sem texto legível)' };
   const lidos = new Map();
+  let ultimoInformado = 0, parouEm = 0;   // o número do último item da lista, segundo a IA; onde a leitura caiu
   for (let ini = 1; ini < 400; ini += BLOCO_LEITURA_IMAGEM) {
     const fim = ini + BLOCO_LEITURA_IMAGEM - 1;
     const prompt = `O PDF anexo é a lista da Reunião de Líderes da Câmara dos Deputados: uma tabela de itens numerados (em geral com as colunas Num., Proposição, Autoria, Regime e Descrição). O texto dele não pôde ser extraído pelo programa: LEIA AS PÁGINAS COMO IMAGEM.
@@ -486,19 +488,31 @@ Transcreva SOMENTE os itens de número ${ini} a ${fim} (se a lista terminar ante
 - "celula": a célula Proposição exatamente como está escrita (ex.: "PL 1234/2026", "PL 6461/2019-EMS", "PL 1993/2021 (Principal: PL 215/2007)"); confira o número e o ano dígito a dígito;
 - "autoria" e "regime": como escritos ("" se a célula estiver vazia ou só com um ponto);
 - "inicio": as doze primeiras palavras da célula Descrição, como escritas.
+Informe também, em "ultimo", o número do ÚLTIMO item da lista INTEIRA (na última página do PDF), e não o do último que você transcreveu aqui.
 Não invente nada e não complete de memória: o que não der para ler fica de fora.
 
-Responda APENAS com JSON, sem cercas de código: {"itens": [{"num": 5, "celula": "PL 724/2003", "autoria": "...", "regime": "...", "inicio": "..."}]}`;
-    let lista = [];
-    try { lista = extrairJSON(await chamarIA(prompt, [doc])) || []; } catch (e) { console.warn('[líderes] leitura do PDF como imagem falhou:', e.message); break; }
-    if (!Array.isArray(lista)) lista = Array.isArray(lista.itens) ? lista.itens : [];
-    let novos = 0;
+Responda APENAS com JSON, sem cercas de código: {"ultimo": 63, "itens": [{"num": 5, "celula": "PL 724/2003", "autoria": "...", "regime": "...", "inicio": "..."}]}`;
+    let lista = null;
+    for (let tentativa = 1; tentativa <= 2 && !lista; tentativa++) {
+      try { lista = extrairJSON(await chamarIA(prompt, [doc])) || []; }
+      catch (e) { console.warn(`[líderes] leitura do PDF como imagem falhou (itens ${ini} a ${fim}, tentativa ${tentativa}):`, e.message); }
+    }
+    if (!lista) { parouEm = ini; break; }
+    if (!Array.isArray(lista)) {
+      const u = Number(lista.ultimo);
+      if (Number.isInteger(u) && u > 0 && u < 400) ultimoInformado = Math.max(ultimoInformado, u);
+      lista = Array.isArray(lista.itens) ? lista.itens : [];
+    }
+    let novos = 0, maior = 0;
     for (const r of lista) {
       const n = Number(r && r.num);
       if (!Number.isInteger(n) || n < ini || n > fim || lidos.has(n)) continue;
-      lidos.set(n, r); novos++;
+      lidos.set(n, r); novos++; maior = Math.max(maior, n);
     }
-    if (novos < BLOCO_LEITURA_IMAGEM) break;   // a lista acabou neste bloco
+    // A lista acaba no bloco que não chega ao último número pedido. Antes bastava a IA pular UM item no meio (39 dos 40)
+    // para a leitura parar ali, e o resto da lista sumia sem aviso (22/12/2026).
+    if (maior < fim && ultimoInformado <= fim) break;
+    if (!novos) break;
   }
   // Conferência na Câmara, seis consultas por vez.
   const reUma = new RegExp(RE_PROP.source, 'gi');
@@ -508,6 +522,8 @@ Responda APENAS com JSON, sem cercas de código: {"itens": [{"num": 5, "celula":
   const todas = [...new Set([...citadas.values()].flat())], naCamara = new Map();
   for (let i = 0; i < todas.length; i += 4) await Promise.all(todas.slice(i, i + 4).map(async ch => naCamara.set(ch, await proposicaoNaCamara(ch))));
   const novos = [], semConferir = [], descartados = [];
+  // Itens que a lista tem (até o último número lido ou informado) e a IA não transcreveu
+  for (let n = 1; n <= Math.max(0, ultimoInformado, ...lidos.keys()); n++) if (lidos.size && !lidos.has(n)) descartados.push(n);
   for (const n of [...lidos.keys()].sort((a, b) => a - b)) {
     // Fica a proposição que existe na Câmara e a que não deu para consultar; sai só a que a Câmara diz não existir.
     const r = lidos.get(n), props = citadas.get(n).filter(ch => naCamara.get(ch) !== null);
@@ -526,7 +542,7 @@ Responda APENAS com JSON, sem cercas de código: {"itens": [{"num": 5, "celula":
     });
   }
   Object.defineProperty(novos, 'texto', { value: itens.texto, enumerable: false });
-  return { itens: novos, recuperados: novos.map(i => Number(i.num)), pendentes: [...new Set([...itensAConferir(novos), ...descartados])].sort((a, b) => a - b), imagem: true, semConferir };
+  return { itens: novos, recuperados: novos.map(i => Number(i.num)), pendentes: [...new Set([...itensAConferir(novos), ...descartados])].sort((a, b) => a - b), imagem: true, semConferir, parouEm: lidos.size ? parouEm : 0 };
 }
 
 /** Conferência por IA — a mesma ideia das lacunas da pauta do Plenário:
@@ -685,7 +701,7 @@ async function processarPDFModal(file) {
 
     const problemas = conferirLeitura(itens);
     const ia = viaIA?.imagem
-      ? ` · PDF sem texto legível: lista lida pela IA na imagem das páginas e conferida na base da Câmara — confira os números com o documento${viaIA.semConferir.length ? `; descrição NÃO bate com a ementa no(s) item(ns) ${viaIA.semConferir.join(', ')}` : ''}${viaIA.pendentes.length ? `; item(ns) ${viaIA.pendentes.join(', ')} sem proposição confirmada` : ''}`
+      ? ` · PDF sem texto legível: lista lida pela IA na imagem das páginas e conferida na base da Câmara — confira os números com o documento${viaIA.semConferir.length ? `; descrição NÃO bate com a ementa no(s) item(ns) ${viaIA.semConferir.join(', ')}` : ''}${viaIA.pendentes.length ? `; item(ns) ${viaIA.pendentes.join(', ')} sem proposição confirmada` : ''}${viaIA.parouEm ? `; A LEITURA PAROU no item ${viaIA.parouEm - 1}: a IA não respondeu, e os itens do ${viaIA.parouEm} em diante NÃO foram lidos — carregue o PDF de novo antes de criar a reunião` : ''}`
       : viaIA?.recuperados.length ? ` · item(ns) ${viaIA.recuperados.join(', ')} lido(s) pela IA — confira` : '';
     label.textContent = problemas.length
       ? `⚠ ${file.name} — ${itens.length} itens, ${props.length} proposições${ia}. Confira: ${problemas.join('; ')}${app.config.apiKey ? '' : ' (com a chave de IA configurada, eu tentaria ler esses itens)'}`
@@ -2814,10 +2830,10 @@ async function apurarAutoriasDaMensagem({ silencioso = false } = {}) {
 async function completarAssinaturas({ silencioso = false } = {}) {
   const reuniao = app.reuniao;
   if (!reuniao?.itens?.length) return { mudou: false, incertos: [] };
-  coletarEdicoes();
+  const foto = fotografarEdicoes();
   const r = await apurarAutoriasDaMensagem({ silencioso });
   if (r.mudou && app.reuniao === reuniao) {
-    renderizarTabela();
+    redesenharComEdicoes(foto);
     atualizarSidebar();
     await salvarReuniao({ auto: true }).catch(() => null);
   }
@@ -3198,6 +3214,40 @@ function coletarEdicoes() {
   });
 }
 
+// Tarefa de fundo que muda os itens e depois redesenha a tabela (22/12/2026). Reler TODAS as células no fim devolvia aos
+// itens o texto antigo por cima do dado novo da Câmara (reunião salva em versão anterior reabria com a situação velha);
+// não reler nada descartava o que a pessoa tivesse digitado enquanto isso. Fotografa-se a tabela no começo e, no fim, só
+// voltam as células que mudaram desde a foto.
+const chaveCelula = el => `${el.dataset.chave}|${el.dataset.campo}`;
+/** Recolhe o que está digitado e devolve a foto das células. */
+function fotografarEdicoes() {
+  coletarEdicoes();
+  return new Map([...document.querySelectorAll('.lid-edit')].map(el => [chaveCelula(el), el.textContent]));
+}
+/** Recolhe só o que a pessoa mudou desde a foto e redesenha; quem está digitando continua na mesma célula e posição. */
+function redesenharComEdicoes(foto) {
+  document.querySelectorAll('.lid-edit').forEach(el => {
+    if (foto.get(chaveCelula(el)) === el.textContent) return;
+    const it = app.reuniao?.itens.find(x => x.chave === el.dataset.chave);
+    if (it) it[el.dataset.campo] = el.textContent.trim();
+  });
+  const foco = document.activeElement?.classList?.contains('lid-edit') ? document.activeElement : null;
+  const sel = foco && window.getSelection?.();
+  let pos = -1;
+  if (sel?.rangeCount && foco.contains(sel.focusNode)) {
+    const r = document.createRange(); r.selectNodeContents(foco); r.setEnd(sel.focusNode, sel.focusOffset);
+    pos = r.toString().length;
+  }
+  // `it` guarda o texto aparado: o espaço que a pessoa acabou de digitar no fim volta à célula, não se perde
+  const texto = foco?.textContent, celula = foco && chaveCelula(foco);
+  renderizarTabela();
+  const novo = foco && [...document.querySelectorAll('.lid-edit')].find(el => chaveCelula(el) === celula);
+  if (!novo) return;
+  novo.textContent = texto;
+  novo.focus();
+  if (pos >= 0 && novo.firstChild) { const r = document.createRange(); r.setStart(novo.firstChild, Math.min(pos, texto.length)); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+}
+
 async function carregarHistorico() {
   let reunioes = [];
   try { reunioes = await fbCarregar(); }
@@ -3317,6 +3367,7 @@ async function completarDadosFaltantes() {
   const alvo = (app.reuniao?.itens || []).filter(camposNovosFaltando);
   if (!alvo.length) return null;
   app._completando = (async () => {
+    const foto = fotografarEdicoes();
     const pesados = alvo.filter(precisaConsultarCamara);
     const leves = alvo.filter(it => !pesados.includes(it));
     if (pesados.length) mostrarToast(`Reunião salva antes das marcações do Podemos — atualizando ${pesados.length} proposição(ões) na Câmara…`, '');
@@ -3329,8 +3380,7 @@ async function completarDadosFaltantes() {
       atualizarProgresso(++feitos, pesados.length, 'Atualizando dados');
     });
     atualizarProgresso(0, 0);
-    coletarEdicoes();
-    renderizarTabela();
+    redesenharComEdicoes(foto);
     atualizarSidebar();
     // Grava a marca de versão: sem salvar, a cura rodaria de novo na próxima abertura.
     const salvo = await salvarReuniao({ auto: true }).catch(() => null);

@@ -118,6 +118,20 @@ const EMENTAS = {
   pedidosIA = [];
   const r2 = await L.recuperarComIA(cifrado, undefined, arquivo);
   ok(L.BLOCO_LEITURA_IMAGEM === 40 && pedidosIA.length === 2 && /itens de número 41 a 80/.test(pedidosIA[1].prompt) && r2.itens.length === 42 && !r2.pendentes.length, 'bloco cheio pede o seguinte (41 a 80); bloco incompleto encerra');
+  // 22/12/2026: a IA pular um item no meio, ou deixar de responder, fazia o resto da lista sumir sem aviso
+  const bloco = (a, b, pula = []) => Array.from({ length: b - a + 1 }, (_, k) => a + k).filter(n => !pula.includes(n)).map(item);
+  respostasIA = [JSON.stringify({ itens: bloco(1, 40, [17]) }), JSON.stringify({ itens: bloco(41, 60) })]; pedidosIA = [];
+  let rp = await L.recuperarComIA(cifrado, undefined, arquivo);
+  ok(pedidosIA.length === 2 && rp.itens.length === 59 && rp.pendentes.join() === '17' && !rp.parouEm, 'item pulado no meio do bloco: a leitura segue até o fim, e o 17 fica pendente');
+  respostasIA = [JSON.stringify({ ultimo: 60, itens: bloco(1, 40, [40]) }), JSON.stringify({ ultimo: 60, itens: bloco(41, 60, [60]) })]; pedidosIA = [];
+  rp = await L.recuperarComIA(cifrado, undefined, arquivo);
+  ok(pedidosIA.length === 2 && rp.itens.length === 58 && rp.pendentes.join() === '40,60', 'último do bloco e último da lista pulados: o total informado mantém a leitura e os dois ficam pendentes');
+  respostasIA = [JSON.stringify({ itens: bloco(1, 40) }), 'não consegui', JSON.stringify({ itens: bloco(41, 60) })]; pedidosIA = [];
+  rp = await L.recuperarComIA(cifrado, undefined, arquivo);
+  ok(pedidosIA.length === 3 && rp.itens.length === 60 && !rp.parouEm, 'bloco sem resposta utilizável: tenta mais uma vez');
+  respostasIA = [JSON.stringify({ itens: bloco(1, 40) }), 'não consegui', 'não consegui']; pedidosIA = [];
+  rp = await L.recuperarComIA(cifrado, undefined, arquivo);
+  ok(rp.itens.length === 40 && rp.parouEm === 41 && /A LEITURA PAROU no item \$\{viaIA\.parouEm - 1\}/.test(fonte), 'não respondeu de novo: o modal diz que a leitura parou no 40 e que o resto não foi lido');
   respostasIA = ['{"itens": []}']; pedidosIA = [];
   const r3 = await L.recuperarComIA(cifrado, undefined, arquivo);
   ok(r3.imagem && r3.itens.length === 0 && pedidosIA.length === 1, 'IA que não lê nada: nenhum item, sem insistir');

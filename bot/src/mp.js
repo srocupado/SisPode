@@ -60,40 +60,66 @@ function numFmt(numero) {
 }
 
 // ---------- prazos ----------
-// Recesso parlamentar (CF art. 57: sessão legislativa de 2/2 a 17/7 e de 1/8 a
-// 22/12) → recesso de 18 a 31 de julho e de 23/dez a 1º/fev. No recesso os
-// prazos CONSTITUCIONAIS da MP ficam suspensos: a eficácia pelo art. 62, § 4º,
-// e o sobrestamento (§ 6º) pela prática do Congresso (as tabelas oficiais já
-// descontam o recesso). O prazo de emendas (Res. 1/2002-CN) é regimental e
-// corre em dias corridos.
+// O Congresso só divulga o prazo oficial no fim do dia, depois de o aviso já ter saído: o cálculo tem de acertar
+// sozinho. As regras abaixo são as que reproduzem os prazos oficiais das MPs (legis.senado.leg.br, processo/prazo),
+// conferidas em 22/12/2026; a MP 1.408/2026 (DOU de 19/12) saía com emendas até 25/12, e o oficial é 04/02/2027.
+//
+// Emendas (Res. 1/2002-CN, art. 4º, § 1º): 6 dias que se seguem à publicação, SUSPENSOS no recesso (dezembro e
+// julho); vencendo em dia sem expediente, passam ao primeiro dia útil.
+// Eficácia (CF, art. 62, §§ 3º e 4º) e sobrestamento (§ 6º): 60 e 45 dias, contado o da publicação, suspensos no
+// recesso de fim de ano. O de JULHO não entra: sem a LDO aprovada a sessão legislativa não se interrompe (CF, art.
+// 57, § 2º), e de 2023 a 2026 o Congresso não o descontou; com a LDO aprovada no prazo, a data real é posterior.
+// MP publicada dentro do recesso de fim de ano: a contagem começa no primeiro dia da sessão legislativa.
+// Suspensão excepcional (período eleitoral de 2026: emendas até 13/10) não é previsível por regra.
 
+const diaSemana = d => new Date(`${d}T00:00:00Z`).getUTCDay();
+const FERIADOS = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25']);
+/** Domingo de Páscoa (algoritmo gregoriano), "AAAA-MM-DD". */
+function pascoa(a) {
+  const q = Math.floor, b = a % 19, c = q(a / 100), d = a % 100;
+  const h = (19 * b + c - q(c / 4) - q((c - q((c + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (c % 4) + 2 * q(d / 4) - h - (d % 4)) % 7;
+  const x = h + l - 7 * q((b + 11 * h + 22 * l) / 451) + 114;
+  return iso(a, q(x / 31), x % 31 + 1);
+}
+// segunda, terça e quarta de Carnaval; quinta e sexta da Semana Santa; Corpus Christi e a sexta seguinte
+const MOVEIS = [-48, -47, -46, -3, -2, 60, 61];
+/** Dia com expediente no Congresso. */
+function diaUtil(d) {
+  if ([0, 6].includes(diaSemana(d)) || FERIADOS.has(d.slice(5))) return false;
+  const p = pascoa(+d.slice(0, 4));
+  return !MOVEIS.some(n => somarDias(p, n) === d);
+}
+function proximoUtil(d) { while (!diaUtil(d)) d = somarDias(d, 1); return d; }
+
+/** Recesso de fim de ano: 23/12 a 1º/2 (CF, art. 57). */
+function recessoFimDeAno(d) { const md = d.slice(5); return md >= '12-23' || md < '02-02'; }
+/** Recesso para o prazo de emendas: também o de julho, e as datas da Constituição que caem em dia sem expediente
+ *  passam ao primeiro dia útil (art. 57, § 1º) — em 2025, a volta foi em 03/02; em agosto de 2026, no dia 3. */
 function emRecesso(d) {
-  const [, m, dia] = partes(d);
-  if (m === 7) return dia >= 18;
-  if (m === 12) return dia >= 23;
-  if (m === 1) return true;
-  if (m === 2) return dia === 1;
-  return false;
+  const ano = d.slice(0, 4);
+  return d > proximoUtil(`${ano}-12-22`) || d < proximoUtil(`${ano}-02-02`)
+    || (d > proximoUtil(`${ano}-07-17`) && d < proximoUtil(`${ano}-08-01`));
 }
 
-/** `pub` + `dias`, sem contar os dias de recesso. */
-function prazoSuspensoNoRecesso(pub, dias) {
-  let d = pub, contados = 0;
-  while (contados < dias) {
-    d = somarDias(d, 1);
-    if (!emRecesso(d)) contados++;
-  }
+/** O `n`-ésimo dia contado a partir de `ini` (que é o 1º), sem os dias em que `suspenso(d)`. */
+function enesimoDia(ini, n, suspenso) {
+  let d = ini, contados = suspenso(d) ? 0 : 1;
+  while (contados < n) { d = somarDias(d, 1); if (!suspenso(d)) contados++; }
   return d;
 }
 
 /** Prazos a partir da publicação no DOU. */
 function prazos(pub) {
+  // Publicada no recesso: o 1º dia do prazo de emendas é o da volta; fora dele, o dia da publicação não conta.
+  let emendasIni = pub;
+  while (emRecesso(emendasIni)) emendasIni = somarDias(emendasIni, 1);
+  const ini = recessoFimDeAno(pub) ? emendasIni : pub;
   return {
-    eficaciaFim: prazoSuspensoNoRecesso(pub, 59),     // 60 dias, contado o da publicação
-    sobrestamento: prazoSuspensoNoRecesso(pub, 45),
-    // 6 dias contados da publicação (Res. 1/2002-CN, art. 4º, § 1º); o dia da
-    // publicação não conta: DOU de 23/06 → emendas até 29/06.
-    emendasFim: somarDias(pub, 6),
+    eficaciaFim: enesimoDia(ini, 60, recessoFimDeAno),
+    sobrestamento: enesimoDia(ini, 46, recessoFimDeAno),   // a pauta tranca depois do 45º dia
+    emendasIni,
+    emendasFim: proximoUtil(enesimoDia(emendasIni, emendasIni === pub ? 7 : 6, emRecesso)),
   };
 }
 
@@ -315,7 +341,7 @@ function mensagemGrupo(mp, nota = null) {
     'A Assessoria desta Liderança encaminha Nota Técnica elaborada a respeito da ' +
     `*Medida Provisória nº ${numFmt(mp.numero)}/${mp.ano} (${ementa}).*\n\n` +
     'O prazo para apresentação de emenda a essa Medida Provisória será do dia ' +
-    `*${br(mp.dataPublicacao)} até ${br(p.emendasFim)}.*\n\n` +
+    `*${br(p.emendasIni)} até ${br(p.emendasFim)}.*\n\n` +
     'Respeitosamente,\nLIDERANÇA DO PODEMOS';
 }
 
@@ -332,7 +358,7 @@ function lerPedido(texto) {
 
 module.exports = {
   MPInconclusiva, urlMP, periodoPlanalto, lerPagina, textoDeHtml, buscarMP, buscarMPnosAnos, sondarNovas,
-  prazos, emRecesso, prazoSuspensoNoRecesso, somarDias, br, dataExtenso, hojeBrasilia, numFmt,
+  prazos, emRecesso, diaUtil, somarDias, br, dataExtenso, hojeBrasilia, numFmt,
   cardMP, mensagemGrupo, nomeArquivo, lerPedido, escHtml,
   _teste: { MAX_NOVAS, MAX_404_SEGUIDOS, JANELA_BURACOS, MAX_TEXTO },
 };

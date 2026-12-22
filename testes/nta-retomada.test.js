@@ -103,6 +103,26 @@ const ok = (c, m) => { if (!c) { falhas++; console.log('  ✗ ' + m); } else con
     ok(b.p.consumo.retomadas.includes('pesquisa-pistas') && b.p.consumo.retomadas.includes('pesquisa-internacional'), 'o consumo diz quais requisições foram retomadas');
   }
 
+  console.log('\n== 4c. busca que FALHOU não é guardada como pesquisa pronta (22/12/2026) ==');
+  {
+    const { ioDeReferencia, ctxDeReferencia } = require('./pe5-referencia.js');
+    const rodar = async cai => {
+      const g = {}; let ch = [];
+      const salvarEtapa = async (n, d, c) => { g[n] = JSON.parse(JSON.stringify(d)); ch = JSON.parse(JSON.stringify(c)); };
+      const r = ioDeReferencia({}), base = r.io.chamarModelo;
+      let erro = ''; try { const p = await PL.gerarParecerPE5(ctxDeReferencia(), { ...r.io, salvarEtapa, chamarModelo: a => (cai(a.etapa) ? Promise.reject(new Error('HTTP 429 cota esgotada')) : base(a)) }); erro = p.erro || ''; } catch (e) { erro = e.message; }
+      const v = []; const b = await gerarReferencia({ onChamada: c => v.push(c.etapa), ctx: { retomada: { ...g, chamadas: ch } } });
+      return { g, erro, v, p: b.p };
+    };
+    const ref = await gerarReferencia({});
+    const a = await rodar(e => /^pesquisa(?!-pistas)|^redacao/.test(e));
+    ok(/429/.test(a.erro) && !('pesquisa' in a.g) && 'leitura' in a.g, `a cota acabou nas buscas: a pesquisa vazia não fica guardada (guardado: ${Object.keys(a.g).join(', ')})`);
+    ok(!a.v.includes('leitura') && a.v.includes('pesquisa-internacional') && JSON.stringify(a.p.doc) === JSON.stringify(ref.p.doc) && a.p.pesquisa.debate.atores.length === ref.p.pesquisa.debate.atores.length, 'a retomada refaz as buscas, não a leitura, e a nota sai com os atores e os países');
+    const b = await rodar(e => e === 'pesquisa-internacional' || /^redacao/.test(e));
+    ok(!('pesquisa' in b.g) && 'pesquisa-contexto' in b.g && b.v.includes('pesquisa-internacional') && !b.v.includes('pesquisa-contexto'), 'caiu uma busca só: a retomada refaz essa e reaproveita as outras');
+    ok(!JSON.stringify([a.p, b.p, a.g, b.g]).includes('_incompleta'), 'a marca interna não vai para a nota nem para o rascunho');
+  }
+
   console.log('\n== 5. a tela ==');
   {
     const tela = fs.readFileSync(path.join(RAIZ, 'analise.js'), 'utf8');

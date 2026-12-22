@@ -13,7 +13,7 @@
    O panel.js só chama destaqueCruzadoBuscar() antes da busca normal; se ela devolver null (destaque comum, detecção
    desligada, usuário recusou, proposição citada não achada, documento indisponível), a análise segue exatamente
    como antes. Daqui só se chamam funções do painel que produzem a saída (buscarDocumento, parecerTrazSubstitutivo,
-   fetchCamara, salvarSessao, mostrarToast) — sem modificá-las.
+   fetchCamara, salvarSessaoLocal, fbEntradas, mostrarToast) — sem modificá-las.
 
    Fluxo:
    1. Detecção (pura): o texto do destaque cita uma proposição (PEC, PL, PLP, PDL, MPV, PLV, PRC) diferente da que
@@ -177,6 +177,20 @@ async function dcDocumento(pa, referenciaLeg) {
   return buscarDocumento(url, { tipo: 'pl_original', ...base, ...(doSenado ? { textoDoSenado: true } : {}) });
 }
 
+const dcChaveSegura = chave => String(chave || '').replace(/[.#$/[\]\s]+/g, '-');
+
+/** Grava só a escolha desta proposição, sem regravar a sessão (22/12/2026: o PUT inteiro apagava o trabalho dos colegas). */
+async function dcGravarEscolha(sessao, prop, chaveCruz, escolha) {
+  await salvarSessaoLocal(sessao);
+  const base = `${FIREBASE_URL}/sessoes/${encodeURIComponent(sessao.id)}/proposicoes`;
+  const r = await fetch(`${base}.json`);
+  if (!r.ok) throw new Error(`Firebase HTTP ${r.status}`);
+  const achada = fbEntradas(await r.json()).find(([, p]) => p && p.chave === prop.chave);
+  if (!achada) return;   // ainda não está no servidor: vai com ela quando a análise for gravada
+  const g = await fetch(`${base}/${achada[0]}/cruzamentos.json`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [chaveCruz]: escolha }) });
+  if (!g.ok) throw new Error(`Firebase HTTP ${g.status}`);
+}
+
 async function dcDesligado() {
   try { return await new Promise(r => chrome.storage.local.get('destaquesCruzadosDesligado', x => r(!!x.destaquesCruzadosDesligado))); }
   catch (_) { return false; }
@@ -227,7 +241,9 @@ async function destaqueCruzadoBuscar(d, prop) {
     const pa = await dcResolver(alvo, prop);
     if (!pa) { console.warn('[cruzado] proposição citada não localizada na Câmara:', alvo); return null; }
     prop.cruzamentos = prop.cruzamentos || {};
-    let escolha = prop.cruzamentos[pa.chave];
+    // "PEC-26-2026": o Firebase não aceita "/" em nome de chave (a gravação da sessão com "PEC 26/2026" seria recusada)
+    const chaveCruz = dcChaveSegura(pa.chave);
+    let escolha = prop.cruzamentos[chaveCruz];
     if (!escolha) {
       escolha = await dcPerguntar(prop, pa);
       if (escolha === 'desligar') {
@@ -237,8 +253,8 @@ async function destaqueCruzadoBuscar(d, prop) {
         mostrarToast('Detecção de destaque cruzado desligada. A análise segue pelo fluxo normal.', 'info');
         return null;
       }
-      prop.cruzamentos[pa.chave] = escolha;
-      try { await salvarSessao(app.sessaoAtual); } catch (_) { /* a escolha vale nesta tela mesmo sem gravar */ }
+      prop.cruzamentos[chaveCruz] = escolha;
+      try { await dcGravarEscolha(app.sessaoAtual, prop, chaveCruz, escolha); } catch (e) { console.warn('[cruzado] escolha não gravada (vale só nesta tela):', e.message); }
     }
     if (escolha !== 'usar') return null;
     const referenciaLeg = dcDispositivo(d.descricao);

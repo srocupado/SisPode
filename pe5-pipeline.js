@@ -401,7 +401,12 @@ async function gerarParecerPE5(ctx, io) {
   const etapa = async (nome, fazer) => {
     if (ret[nome] !== undefined && ret[nome] !== null) { retomadas.push(nome); return ret[nome]; }
     const v = await fazer();
-    if (v && !v.falhou) await guardar(nome, v);
+    // `_incompleta` (22/12/2026): a pesquisa em que alguma busca FALHOU serve a esta nota (com o aviso), mas não é
+    // guardada como pronta. Era: a cota acabou no meio das buscas, a pesquisa vazia ficou no rascunho, e a retomada
+    // fechou a nota sem nenhum ator e nenhum país. As buscas que voltaram têm registro próprio e são reaproveitadas.
+    const incompleta = !!(v && v._incompleta);
+    if (incompleta) delete v._incompleta;
+    if (v && !v.falhou && !incompleta) await guardar(nome, v);
     return v;
   };
   // Uma chamada que devolve JSON, como etapa.
@@ -530,6 +535,7 @@ async function gerarParecerPE5(ctx, io) {
       uma('pesquisa-contexto', R.pe5PromptContexto(base), { jurisprudencia: 'R', normas: 'M', dados: 'F', correlatas: 'K', documentos_base: 'Y', alcance: 'Z' }),
       uma('pesquisa-congresso', R.pe5PromptCongresso(base), { historico: 'H', judicializacao: 'L' }),
     ]);
+    let buscaFalhou = [...debates, intl, cx, cg].some(x => x && x.falhou);
     let deb = pe5JuntarDebates(...debates);
     // MÍNIMOS (PE5_MIN_PESQUISA: seis países, seis decisões, vinte atores com cinco de cada lado), mais um país de
     // modelo oposto e a origem das leis alteradas. Abaixo deles, a chamada complementar pede só o que falta, em até
@@ -550,6 +556,7 @@ async function gerarParecerPE5(ctx, io) {
       const comp = await uma(rodada === 1 ? 'pesquisa-complementar' : `pesquisa-complementar-${rodada}`, R.pe5PromptComplementar({ ...base, rodada, faltaPaises: F.paises, faltaDecisoes: F.decisoes,
         jaPaises: intl.jurisdicoes.map(j => j.lugar), jaDecisoes: cx.jurisprudencia.map(j => `${j.tribunal || ''} ${j.processo || ''}`.trim()), eixosSemPais: eixos.filter(e => !intl.jurisdicoes.some(j => String(j.eixo || '') === e)), faltaContraste: F.contraste, faltaOrigens: F.origens,
         faltaAtores: F.atores, faltaFavor: F.favor, faltaContra: F.contra, jaAtores: deb.atores.map(a => a.ator) }), { jurisdicoes: 'W', jurisprudencia: 'R', historico: 'H', atores: 'Q' });
+      if (rodada === M.rodadas && comp.falhou) buscaFalhou = true;
       const antes = intl.jurisdicoes.length + cx.jurisprudencia.length + cg.historico.length + deb.atores.length;
       intl.jurisdicoes = soma(intl.jurisdicoes, comp.jurisdicoes, 'W', j => chv(`${j.lugar} ${j.norma || ''}`));
       // "ADI 4.874" e "ADI 4874" são a mesma decisão: o ponto de milhar sai antes de comparar
@@ -568,6 +575,7 @@ async function gerarParecerPE5(ctx, io) {
     if (!Array.isArray(pesquisa.debate.controversias)) pesquisa.debate.controversias = [];
     pesquisa.debate.controversias.forEach((c, i) => { if (c && !c.id) c.id = `D${i + 1}`; });
     pesquisa.noticias = noticias.map(n => ({ casa: n.casa, veiculo: n.veiculo, titulo: n.titulo, data: n.data, url: n.url }));
+    if (buscaFalhou) pesquisa._incompleta = true;   // só para a etapa: sai antes de a nota usar (ver `etapa`)
     return pesquisa;
   });
 

@@ -4,6 +4,8 @@
 //   2. abertura às 8h de terça, quarta e quinta, com o que mudou desde o mapa;
 //   3. aprovação no padrão da equipe ("de autoria", "de coautoria", "relatado pela deputada"), rejeição quando o
 //      parecer era pela rejeição, correção quando a Câmara muda o resultado, nada de aviso por oscilação da API;
+//   5. envio que falha fica na fila e sai depois; reunião convocada no correr do dia entra mesmo sem projeto às 8h;
+//      autoria que a Câmara não respondeu não vira "não é do Podemos" (22/12/2026);
 //   4. resumo no fim de cada reunião (e na reunião cancelada); fim às 20h com o que ficou sem resultado.
 // Os casos são os de 16/12/2026 (CVT, CSPCCO, CDE). Uso: node testes/bot-vigia-comissoes.test.js
 const fs = require('fs'), os = require('os'), path = require('path');
@@ -202,6 +204,47 @@ const em = (iso, hhmm) => new Date(`${iso}T${hhmm}:00-03:00`);
     await vgS.tick(em('2026-12-28', '14:01'));
     ok(recebidos.length === 1, 'e o mapa não se repete');
     fs.rmSync(dir2, { recursive: true, force: true });
+  }
+
+  console.log('\n== 5. falhas que perdiam o aviso (22/12/2026) ==');
+  {
+    const base = () => {
+      const c = { eventos: [{ id: 1, descricaoTipo: 'Reunião Deliberativa', dataHoraInicio: '2026-12-22T10:00', orgaos: [{ codTipoOrgao: 2, sigla: 'CVT' }] }], sit: 'Em Andamento', item: null, semAutores: false, cair: 0, msgs: [], consultas: 0, dir: fs.mkdtempSync(path.join(os.tmpdir(), 'vigia-')) };
+      const api = async p => {
+        if (/pauta$/.test(p)) return [{ titulo: 'PL 1/2026', situacaoItem: c.item, proposicao_: {}, proposicaoRelacionada_: { id: 7, siglaTipo: 'PL', numero: 1, ano: 2026, ementa: 'Dispõe sobre X.' }, relator: null }];
+        if (/autores$/.test(p)) { c.consultas++; if (c.semAutores) throw new Error('HTTP 429'); return [autor(10, 1)]; }
+        return { situacao: c.sit };
+      };
+      c.novo = () => V.criarVigia({ dir: c.dir, destino: () => 'G', enviar: async (_, t) => { if (c.cair > 0) { c.cair--; throw new Error("Network request for 'sendMessage' failed!"); } c.msgs.push(t); }, io: { apiGet: api, bancada: async () => B, eventosDoDia: async () => c.eventos, varrer: async () => 'mapa' } });
+      c.vg = c.novo();
+      c.t = async (...hs) => { for (const h of hs) await c.vg.tick(em('2026-12-22', h)); };
+      return c;
+    };
+    const warn = console.warn; console.warn = () => {};
+    let c = base(); await c.t('08:00'); c.item = 'Aprovado o Parecer.'; await c.t('10:01'); c.cair = 1; await c.t('10:02');
+    ok(!c.msgs.some(t => /aprovou/.test(t)), 'a rede caiu no envio da aprovação');
+    c.vg = c.novo(); await c.t('10:03', '10:04', '10:05');
+    ok(c.msgs.filter(t => /aprovou o PL 1\/2026/.test(t)).length === 1, 'sai no minuto seguinte, uma vez só, mesmo com o bot reiniciado no meio');
+    c.sit = 'Encerrada'; await c.t('10:06'); c.cair = 2; await c.t('10:07', '10:08', '10:09', '10:10');
+    ok(c.msgs.filter(t => /^📋 Encerrada a reunião da \*CVT\*/.test(t)).length === 1, 'o resumo da reunião também não se perde');
+    await c.t('20:00', '20:01');
+    ok(!c.msgs.some(t => /^🕗/.test(t)), '20h com todas as reuniões já resumidas: nada a dizer');
+
+    c = base(); const evs = c.eventos; c.eventos = []; await c.t('08:00', '09:00');
+    ok(c.msgs.length === 1 && /não há projeto/.test(c.msgs[0]) && /aviso aqui/.test(c.msgs[0]), '8h sem projeto: diz que segue conferindo');
+    c.eventos = evs; c.item = 'Aprovado o Parecer.'; await c.t('11:00', '11:01', '11:02');
+    ok(/^🔎 Nova reunião com projeto do Podemos na \*CVT\*/.test(c.msgs[1]) && /aprovou o PL 1\/2026/.test(c.msgs[2]), 'reunião convocada depois das 8h entra no acompanhamento');
+    ok(c.consultas === 1, 'autores já lidos não são consultados de novo a cada releitura');
+
+    c = base(); c.semAutores = true; await c.t('08:00', '08:01');
+    ok(!c.msgs.length, 'a Câmara não respondeu sobre a autoria: a abertura espera, sem dizer que não há projeto');
+    c.semAutores = false; await c.t('08:02');
+    ok(/1 projeto\(s\) do Podemos/.test(c.msgs[0]) && !/⚠️/.test(c.msgs[0]), 'respondeu: abertura completa');
+    c = base(); c.semAutores = true; await c.t('08:00', '08:01', '08:02', '08:03', '08:04');
+    ok(c.msgs.length === 1 && /não respondeu sobre a autoria de: CVT · PL 1\/2026/.test(c.msgs[0]), 'sem resposta por 5 minutos: abre dizendo o que falta conferir');
+    c.semAutores = false; await c.t('08:20');
+    ok(/^🔎 Também é do Podemos, na pauta da|^🔎 Nova reunião com projeto do Podemos na \*CVT\*/.test(c.msgs[1] || ''), 'e avisa quando a autoria é confirmada');
+    console.warn = warn;
   }
 
   console.log('\n== ligação no bot ==');

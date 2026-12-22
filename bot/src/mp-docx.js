@@ -520,7 +520,7 @@ function dadosDaMP(mp, nota) {
       `${dataExtenso(mp.dataPublicacao)} publicou a Medida Provisória nº ${num}/${mp.ano}, que `,
     eficaciaRange: `${br(mp.dataPublicacao)} a ${br(pz.eficaciaFim)}`,
     sobrestamento: br(pz.sobrestamento),
-    emendasRange: `${br(mp.dataPublicacao)} a ${br(pz.emendasFim)}`,
+    emendasRange: `${br(pz.emendasIni)} a ${br(pz.emendasFim)}`,
     emendasFim: br(pz.emendasFim),
   };
 }

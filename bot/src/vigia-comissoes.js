@@ -11,7 +11,12 @@
 //     rejeição. Resultado que a Câmara corrige depois do aviso (16/12/2026: PL 1822/2025, "Aprovado o Parecer" que
 //     virou "Retirado de pauta") sai como correção.
 //   • Ao fim de cada reunião: o resumo dos projetos do Podemos nela (aprovados, rejeitados, retirados, vista, não
-//     deliberados). Para quando todas terminam, ou às 20h.
+//     deliberados). A pauta do dia é relida a cada 15 minutos até as 20h, mesmo sem reunião em aberto: comissão
+//     convocada no correr do dia entra no acompanhamento (até 22/12/2026, manhã sem projeto encerrava o dia).
+//   • Mensagem que o Telegram não aceitou na hora fica na fila (no arquivo de estado) e sai no minuto seguinte, na
+//     ordem; antes, uma falha de rede no envio de uma aprovação a perdia para sempre.
+//   • Autoria que a Câmara não respondeu não vira "não é do Podemos": a abertura espera até 5 minutos e, persistindo,
+//     sai dizendo quais projetos faltam conferir.
 //
 // O que se aprendeu no acompanhamento manual de 16/12/2026 e está aqui:
 //   • a API oscila — a reunião da CDE alternou entre "Convocada" e "Em Andamento" e itens voltaram sem situação por
@@ -34,6 +39,7 @@ const DIAS_MAPA = [1, 2, 3];        // segunda, terça, quarta (mapa do dia segu
 const DIAS_VIGIA = [2, 3, 4];       // terça, quarta, quinta
 const REDESCOBRIR_MS = 15 * 60e3;   // reunião convocada no correr do dia
 const FALHAS_AVISO = 10;            // leituras seguidas que falham antes de avisar
+const TENTATIVAS_ABERTURA = 5;      // minutos que a abertura espera pela autoria que a Câmara não respondeu
 
 // ---------- data e hora de Brasília ----------
 function agoraBR(d = new Date()) {
@@ -99,14 +105,17 @@ function msgResultado(c, a, cat) {
 /**
  * Reuniões deliberativas do dia (comissões permanentes) com projetos de autoria ou relatoria do Podemos:
  * { [eventoId]: { sigla, nome, hora, alvos: { [chave]: { chave, ementa, autores, principal, relator, rejeicao } } } }.
- * Falha da API → lança (quem chama tenta de novo no tick seguinte).
+ * Falha da API → lança (quem chama tenta de novo no tick seguinte). Falha só na consulta de AUTORES de um projeto não
+ * lança: ele vai para `naoConferidos` ([{ sigla, chave }]), propriedade não enumerável do resultado.
+ * `io.cacheAutores` (Map): autores já lidos, para as releituras do dia não repetirem centenas de consultas.
  */
 async function alvosDoDia(dataIso, io = {}) {
   const api = io.apiGet || C.apiGet;
   const b = await (io.bancada || AUTORIA.bancada)();
   const eventos = await (io.eventosDoDia || C.eventosDoDia)(dataIso);
   const out = {};
-  const autoresCache = new Map();
+  const autoresCache = io.cacheAutores || new Map();
+  const naoConferidos = [];
   for (const ev of eventos) {
     if (!/deliberativ/i.test(String(ev.descricaoTipo || '').normalize('NFD').replace(/[̀-ͯ]/g, ''))) continue;
     const org = (ev.orgaos || []).find(o => o.codTipoOrgao === 2);
@@ -121,9 +130,8 @@ async function alvosDoDia(dataIso, io = {}) {
       const projeto = bate(prop) ? prop : bate(rel) ? rel : (rel.id ? rel : prop);
       if (!projeto.id || !/^(PL|PLP|PEC|PDL|PRC|MPV)$/.test(String(projeto.siglaTipo || ''))) continue;
       if (!autoresCache.has(projeto.id)) {
-        let lista = [];
-        try { lista = await api(`/proposicoes/${projeto.id}/autores`); } catch (_) { lista = null; }
-        autoresCache.set(projeto.id, lista);
+        try { autoresCache.set(projeto.id, await api(`/proposicoes/${projeto.id}/autores`)); }
+        catch (_) { naoConferidos.push({ sigla: org.sigla || '', chave: ref(projeto) }); }   // a falha não fica no cache
       }
       const autores = autoresCache.get(projeto.id) || [];
       const id = a => (/\/deputados\/(\d+)/.exec(String(a.uri || '')) || [])[1] || '';
@@ -143,6 +151,7 @@ async function alvosDoDia(dataIso, io = {}) {
     }
     if (Object.keys(alvos).length) out[ev.id] = { sigla: org.sigla || '', nome: org.nome || '', hora: String(ev.dataHoraInicio || '').slice(11, 16), alvos };
   }
+  Object.defineProperty(out, 'naoConferidos', { value: naoConferidos, enumerable: false });
   return out;
 }
 
@@ -189,8 +198,17 @@ function criarVigia(cfg) {
     }
     return true;
   };
-  let emCurso = false, ultimaDescoberta = 0;
-  const io = cfg.io || {};
+  /** Mensagem do acompanhamento: entra na fila do dia e sai já, se o Telegram aceitar; senão, no próximo minuto. */
+  const dizer = async (dia, texto) => { (dia.fila = dia.fila || []).push(texto); await esvaziar(dia); };
+  async function esvaziar(dia) {
+    while ((dia.fila || []).length) {
+      try { if (!await enviar(dia.fila[0])) return; }
+      catch (e) { console.warn(`[vigia-comissoes] envio falhou (${e.message}); ${dia.fila.length} mensagem(ns) na fila para o próximo minuto.`); return; }
+      dia.fila.shift();
+    }
+  }
+  let emCurso = false, ultimaDescoberta = 0, tentativasAbertura = 0, diaDoCache = '';
+  const io = { ...(cfg.io || {}), cacheAutores: new Map() };
   const api = io.apiGet || C.apiGet;
 
   async function mapa(agora, st) {
@@ -202,30 +220,34 @@ function criarVigia(cfg) {
     let estrutura = null;
     try { estrutura = await alvosDoDia(amanha, io); } catch (_) { /* sem a comparação de amanhã cedo */ }
     if (!await enviar(`🗓️ Mapa de amanhã (${diaSemana(amanha)}, ${C.brData(amanha)})\n\n${texto}`)) return;
-    st.mapas[amanha] = { em: new Date().toISOString(), chaves: estrutura ? [...chavesDe(estrutura)] : null };
+    st.mapas[amanha] = { em: new Date().toISOString(), chaves: estrutura && !estrutura.naoConferidos.length ? [...chavesDe(estrutura)] : null };   // incompleta não serve de comparação
   }
 
   async function abertura(agora, st) {
     st.dias = st.dias || {};
     if (st.dias[agora.iso]) return;
     const eventos = await alvosDoDia(agora.iso, io);
-    const dia = { eventos: {}, encerrado: false };
+    const faltam = eventos.naoConferidos;
+    if (faltam.length && ++tentativasAbertura < TENTATIVAS_ABERTURA) throw new Error(`autoria não conferida de ${faltam.map(x => x.chave).join(', ')} (tentativa ${tentativasAbertura})`);
+    tentativasAbertura = 0;
+    const dia = { eventos: {}, encerrado: false, fila: [], ...(faltam.length ? { naoConferidos: faltam.map(x => `${x.sigla} · ${x.chave}`) } : {}) };
     for (const [id, ev] of Object.entries(eventos)) dia.eventos[id] = { ...ev, estado: {}, falhas: 0 };
     const n = Object.values(eventos).reduce((s, e) => s + Object.keys(e.alvos).length, 0);
     let texto;
-    if (!n) { texto = `🔎 Hoje (${diaSemana(agora.iso)}, ${C.brData(agora.iso)}) não há projeto de autoria ou relatoria do Podemos nas reuniões deliberativas das comissões.`; dia.encerrado = true; }
+    if (!n) { texto = `🔎 Hoje (${diaSemana(agora.iso)}, ${C.brData(agora.iso)}) não há projeto de autoria ou relatoria do Podemos nas reuniões deliberativas das comissões${faltam.length ? ', entre os que consegui conferir' : ''}. Se alguma for convocada ou mudar de pauta até as ${HORA_FIM}h, aviso aqui.`; }
     else {
       texto = `🔎 Começou o acompanhamento das votações nas comissões — ${diaSemana(agora.iso)}, ${C.brData(agora.iso)}.\n${n} projeto(s) do Podemos em ${Object.keys(eventos).length} reunião(ões):\n\n${listaAlvos(eventos)}`;
       const antes = st.mapas?.[agora.iso]?.chaves;
       if (Array.isArray(antes)) {
         const agoraK = chavesDe(eventos), antesK = new Set(antes);
-        const entrou = [...agoraK].filter(k => !antesK.has(k)), saiu = [...antesK].filter(k => !agoraK.has(k));
+        const entrou = [...agoraK].filter(k => !antesK.has(k)), saiu = [...antesK].filter(k => !agoraK.has(k) && !(dia.naoConferidos || []).includes(k));
         if (entrou.length || saiu.length) texto += `\n\nMudou desde o mapa de ontem:${entrou.length ? `\n➕ ${entrou.join('; ')}` : ''}${saiu.length ? `\n➖ ${saiu.join('; ')} (fora da pauta ou reunião cancelada)` : ''}`;
       }
     }
+    if (faltam.length) texto += `\n\n⚠️ A Câmara não respondeu sobre a autoria de: ${dia.naoConferidos.join('; ')}. Sigo tentando e aviso se algum for do Podemos.`;
     if (!await enviar(texto)) return;
     st.dias[agora.iso] = dia;
-    ultimaDescoberta = Date.now();
+    ultimaDescoberta = agora.ms;
   }
 
   async function redescobrir(agora, dia) {
@@ -235,12 +257,16 @@ function criarVigia(cfg) {
       const ja = dia.eventos[id];
       if (!ja) {
         dia.eventos[id] = { ...ev, estado: {}, falhas: 0 };
-        await enviar(`🔎 Nova reunião com projeto do Podemos na *${ev.sigla}* (${ev.hora ? ev.hora.replace(':', 'h') : 'horário a confirmar'}): ${Object.keys(ev.alvos).join(', ')}.`);
+        await dizer(dia, `🔎 Nova reunião com projeto do Podemos na *${ev.sigla}* (${ev.hora ? ev.hora.replace(':', 'h') : 'horário a confirmar'}): ${Object.keys(ev.alvos).join(', ')}.`);
         continue;
       }
       if (ja.fim) continue;
       for (const [k, a] of Object.entries(ev.alvos)) {
-        if (!ja.alvos[k]) { ja.alvos[k] = a; await enviar(`🔎 Entrou na pauta da *${ev.sigla}*: ${k}${papelTexto(a)}.`); }
+        if (!ja.alvos[k]) {
+          ja.alvos[k] = a;
+          const atrasado = (dia.naoConferidos || []).includes(`${ev.sigla} · ${k}`);   // já estava na pauta; faltava a autoria
+          await dizer(dia, `🔎 ${atrasado ? 'Também é do Podemos, na' : 'Entrou na'} pauta da *${ev.sigla}*: ${k}${papelTexto(a)}.`);
+        }
         else ja.alvos[k].rejeicao = a.rejeicao;   // parecer novo pode mudar o voto
       }
     }
@@ -253,7 +279,7 @@ function criarVigia(cfg) {
       try { sit = String(((await api(`/eventos/${id}`)) || {}).situacao || ''); pauta = await api(`/eventos/${id}/pauta`); ev.falhas = 0; }
       catch (e) {
         ev.falhas = (ev.falhas || 0) + 1;
-        if (ev.falhas === FALHAS_AVISO) await enviar(`⚠️ Não consigo ler a reunião da *${ev.sigla}* na API da Câmara há ${FALHAS_AVISO} minutos (${e.message}). Sigo tentando.`);
+        if (ev.falhas === FALHAS_AVISO) await dizer(dia, `⚠️ Não consigo ler a reunião da *${ev.sigla}* na API da Câmara há ${FALHAS_AVISO} minutos (${e.message}). Sigo tentando.`);
         continue;
       }
       // Array.isArray: o /eventos/{id} devolve objeto; apiGet devolve `dados` — num dado vazio, [] (sem situação)
@@ -272,20 +298,19 @@ function criarVigia(cfg) {
         const antes = e.avisado;
         e.cat = cat; e.s = s;
         const msg = msgResultado(ev.sigla, a, cat);
-        if (msg && antes !== cat) { await enviar(msg); e.avisado = cat; }
+        if (msg && antes !== cat) { e.avisado = cat; await dizer(dia, msg); }
         else if (!msg && FINAL.has(cat) && (antes === 'aprovado' || antes === 'parecerRejeitado')) {
           const desc = { retirado: 'retirado de pauta', vista: 'com vista concedida', naoDeliberado: 'não deliberado', adiado: 'adiado', andamento: 'ainda em apreciação' }[cat] || s;
-          await enviar(`⚠️ Correção: na *${ev.sigla}*, o ${chave} consta agora como ${desc} na Câmara ("${s}"). Desconsidere o aviso anterior.`);
+          await dizer(dia, `⚠️ Correção: na *${ev.sigla}*, o ${chave} consta agora como ${desc} na Câmara ("${s}"). Desconsidere o aviso anterior.`);
           e.avisado = cat;
         }
       }
       if (/^encerrad|cancelad|n[ãa]o confirmad/i.test(sit)) {
         if (ev.sitVista !== sit) { ev.sitVista = sit; continue; }   // a reunião da CDE oscilou: confirma no ciclo seguinte
         ev.fim = sit;
-        await enviar(resumoReuniao(ev, sit));
+        await dizer(dia, resumoReuniao(ev, sit));
       } else ev.sitVista = sit;
     }
-    if (Object.values(dia.eventos).every(e => e.fim)) dia.encerrado = true;
   }
 
   async function tick(agoraData = new Date()) {
@@ -293,7 +318,9 @@ function criarVigia(cfg) {
     emCurso = true;
     const st = carregar(dir);
     try {
-      const agora = agoraBR(agoraData);
+      const agora = { ...agoraBR(agoraData), ms: agoraData.getTime() };
+      if (diaDoCache !== agora.iso) { diaDoCache = agora.iso; io.cacheAutores.clear(); tentativasAbertura = 0; }
+      if (st.dias?.[agora.iso]) await esvaziar(st.dias[agora.iso]);   // o que ficou da última falha sai primeiro
       if (DIAS_MAPA.includes(agora.dow) && agora.hora >= HORA_MAPA && agora.hora < 23) {
         try { await mapa(agora, st); } catch (e) { console.warn('[vigia-comissoes] mapa:', e.message); }
       }
@@ -301,7 +328,7 @@ function criarVigia(cfg) {
         try { await abertura(agora, st); } catch (e) { console.warn('[vigia-comissoes] abertura:', e.message); }
         const dia = st.dias?.[agora.iso];
         if (dia && !dia.encerrado) {
-          if (Date.now() - ultimaDescoberta > REDESCOBRIR_MS) { ultimaDescoberta = Date.now(); await redescobrir(agora, dia); }
+          if (agora.ms - ultimaDescoberta >= REDESCOBRIR_MS) { ultimaDescoberta = agora.ms; await redescobrir(agora, dia); }
           await acompanhar(dia);
         }
       }
@@ -309,8 +336,9 @@ function criarVigia(cfg) {
       if (dia && !dia.encerrado && agora.hora >= HORA_FIM) {
         const abertos = Object.values(dia.eventos).filter(e => !e.fim);
         const pend = abertos.flatMap(e => Object.keys(e.alvos).filter(k => !FINAL.has(e.estado?.[k]?.cat)).map(k => `${e.sigla} · ${k}`));
-        await enviar(`🕗 Acompanhamento das comissões encerrado às ${HORA_FIM}h.${pend.length ? ` Sem resultado registrado: ${pend.join('; ')}.` : ''}`);
         dia.encerrado = true;
+        // todas as reuniões já tiveram o resumo (ou não houve nenhuma): nada a dizer
+        if (abertos.length) await dizer(dia, `🕗 Acompanhamento das comissões encerrado às ${HORA_FIM}h.${pend.length ? ` Sem resultado registrado: ${pend.join('; ')}.` : ''}`);
       }
       // guarda só os últimos dias
       for (const k of Object.keys(st.dias || {}).sort().slice(0, -7)) delete st.dias[k];

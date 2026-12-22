@@ -71,7 +71,7 @@ function cargaResponsaveis(responsaveis) {
 function textoResumo(ev, r) {
   const semNota = r.numItens - (r.comNota || 0), falhas = (r.notas && r.notas.erro) || 0;
   const L = [`✅ Modo automático — ${r.titulo} (${r.numItens} ${r.numItens === 1 ? 'item' : 'itens'}), ${ev.pdf || ev.ehPdf ? `PDF enviado${ev.por ? ` por ${ev.por}` : ''} no grupo` : sessaoBR(ev)}.`,
-    r.atualizada ? `• Pauta: atualizada no SisPode pela versão republicada${r.atualizada.entrou.length ? ` — entrou ${r.atualizada.entrou.join(', ')}` : ''}${r.atualizada.saiu.length ? `${r.atualizada.entrou.length ? ';' : ' —'} saiu ${r.atualizada.saiu.join(', ')}` : ''}. Responsáveis e notas das demais matérias mantidos.`
+    r.atualizada ? `• Pauta: atualizada no SisPode pela versão republicada${r.atualizada.entrou.length ? ` — entrou ${r.atualizada.entrou.join(', ')}` : ''}${r.atualizada.saiu.length ? `${r.atualizada.entrou.length ? ';' : ' —'} saiu ${r.atualizada.saiu.join(', ')}` : ''}. Responsáveis e notas das demais matérias mantidos.${(r.atualizada.mantidos || []).length ? ` Mantive ${r.atualizada.mantidos.join(', ')}, que a equipe incluiu à mão e não ${r.atualizada.mantidos.length === 1 ? 'consta' : 'constam'} da versão republicada.` : ''}`
       : r.existente ? '• Pauta: já estava no SisPode — mantida como a equipe deixou.' : ev.pdf || ev.ehPdf ? '• Pauta: importada do PDF enviado no grupo.' : '• Pauta: importada do site da Câmara.',
     r.semChave ? `• Notas: não gerei (o administrador está sem chave de IA no /config) — ${r.comNota || 0} de ${r.numItens} já tinham nota.`
       : `• Notas: ${r.comNota || 0} de ${r.numItens} com nota${semNota > 0 ? ` — ${semNota} sem nota${falhas ? ` (${falhas} falha(s) na geração)` : ''}: gere no painel ou com /analisar` : ''}.`,
