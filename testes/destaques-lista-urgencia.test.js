@@ -58,7 +58,7 @@ ok(chaves().join() === 'PL 2/2026,MPV 5/2026,PL 6/2026,PL 1/2026,PL 3/2026,PL 4/
 app.buscaProposicoes = 'mpv';
 F.renderizarProposicoesSidebar();
 ok(chaves().join() === 'MPV 5/2026' && !document.querySelector('.prop-separador'), 'a busca continua filtrando, sem separador vazio');
-ok(/mostrarToast\('Análise gerada com sucesso!'/.test(src) && /await salvarSessao\(app\.sessaoAtual\);\n[^\n]*\n\s+try \{ renderizarProposicoesSidebar\(\); \} catch \(_\) \{\}\n\s+mostrarToast\('Análise gerada com sucesso!'/.test(src), 'gerar a análise pela IA atualiza a lista na hora');
+ok(/async function guardarAnaliseGerada[\s\S]{0,1800}?renderizarProposicoesSidebar\(\);/.test(src) && /const salvou = await guardarAnaliseGerada\(sessao, prop, d, gerado\)/.test(src), 'gerar a análise pela IA atualiza a lista na hora');
 ok(/async function salvarDestaque\(sessao, prop, d\) \{\n\s+\/\/ a cor e a posição[^\n]*\n\s+try \{ if \(sessao === app\.sessaoAtual\) renderizarProposicoesSidebar\(\)/.test(src), 'salvar o destaque (inclusive o salvamento automático) atualiza a lista na hora');
 ok(/if \(prop\.idCamara && !prop\.ultimaSync && !ehRequerimentoUrgencia\(prop\)\) atualizarDestaques\(\)/.test(src), 'o requerimento de urgência não busca destaques ao ser aberto');
 ok(/if \(ehRequerimentoUrgencia\(prop\)\) \{\n\s+mostrarToast\(`Requerimento de urgência não recebe destaque/.test(src), 'nem pelo botão "Atualizar Destaques"');

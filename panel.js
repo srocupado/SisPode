@@ -794,7 +794,11 @@ async function adicionarProposicaoManual() {
     } catch (e) {
       console.warn(`Erro ao buscar ${chave}:`, e.message);
     }
-    await salvarSessao(sess);
+    // Só a proposição nova (e os dados da Câmara) vão ao servidor (22/12/2026): o PUT da sessão inteira apagava o que
+    // os colegas tivessem gravado desde a última sincronização.
+    await salvarSessaoLocal(sess);
+    try { await fbSalvarMetadados(sess); atualizarStatusSync('ok'); }
+    catch (e) { console.warn('Firebase indisponível:', e.message); atualizarStatusSync('offline'); }
   } finally {
     _opsSessaoEmVoo--;
   }
@@ -954,33 +958,25 @@ async function atualizarDestaques() {
 
   _opsSessaoEmVoo++;
   try {
+    // O mesmo caminho da conferência automática (22/12/2026): no servidor vão só os campos da Câmara, desta proposição.
+    // Antes era um PUT da sessão inteira, que apagava a explicação que um colega tivesse gravado em outro destaque.
+    const sess = app.sessaoAtual;
     const novos = await buscarDestaques(prop.idCamara);
-    const existentes = new Map((prop.destaques || []).map(d => [d.numero, d]));
-    const numerosNovos = new Set(novos.map(d => d.numero));
-    prop.destaques = novos.map(d => {
-      const ant = existentes.get(d.numero);
-      if (!ant) return d;
-      return { ...d, votoSim: ant.votoSim, votoNao: ant.votoNao, explicacao: ant.explicacao, orientacao: ant.orientacao };
-    });
-    // Destaques que sumiram do scraping mas têm anotações da equipe são
-    // preservados: uma ausência temporária na página da Câmara (ou mudança de
-    // layout) não pode descartar voto/explicação/orientação já escritos.
-    // Entram como INATIVOS (marcador naoLocalizado — saem do filtro "ativos",
-    // ficam em "todos"); se o destaque reaparecer numa atualização futura, o
-    // merge acima o reencontra pelo número e ele volta a ativo (o objeto novo
-    // do scraping não carrega o marcador).
-    for (const ant of existentes.values()) {
-      if (!numerosNovos.has(ant.numero) &&
-          (ant.votoSim || ant.votoNao || ant.explicacao || ant.orientacao)) {
-        prop.destaques.push({ ...ant, ativo: false, naoLocalizado: true });
-      }
-    }
-    prop.ultimaSync = new Date().toISOString();
-    await salvarSessao(app.sessaoAtual);
+    const quando = new Date().toISOString();
+    let gravou = true;
+    try { await gravarDestaquesOficiais(sess.id, new Map([[prop.chave, novos]]), quando, { completa: { sess, prop: { ...prop, destaques: novos, ultimaSync: quando } } }); atualizarStatusSync('ok'); }
+    catch (e) { gravou = false; console.warn('Firebase indisponível:', e.message); atualizarStatusSync('offline'); }
+    // a sessão pode ter sido trocada pela sincronização manual por outro objeto com o mesmo id
+    const atual = app.sessaoAtual?.id === sess.id ? app.sessaoAtual : sess;
+    const alvo = atual.proposicoes.find(p => p && p.chave === prop.chave) || prop;
+    mesclarDestaquesOficiais(alvo, novos, quando);
+    await salvarSessaoLocal(atual);
     renderizarDestaques();
     renderizarProposicoesSidebar();
-    const ativos = prop.destaques.filter(d => d.ativo).length;
-    mostrarToast(`${prop.destaques.length} destaques carregados (${ativos} ativos).`, 'sucesso');
+    const todos = alvo.destaques.filter(Boolean), ativos = todos.filter(d => d.ativo).length;
+    if (!gravou) mostrarToast('Destaques atualizados só neste computador: o Firebase não respondeu.', 'aviso');
+    else if (!novos.length && todos.length) mostrarToast(`A página da Câmara veio sem destaques: mantive os ${todos.length} que já estavam aqui.`, 'aviso');
+    else mostrarToast(`${todos.length} destaques carregados (${ativos} ativos).`, 'sucesso');
   } catch (err) {
     console.error(err);
     mostrarToast('Erro ao buscar destaques. Verifique a conexão.', 'erro');
@@ -1124,6 +1120,40 @@ function mesclarDestaquesOficiais(prop, novos, quando) {
   prop.ultimaSync = quando;
 }
 
+/**
+ * Leva ao Firebase os destaques lidos na Câmara (`novosPorChave`: chave da proposição → lista), num PATCH multi-caminho
+ * só com os campos oficiais. Devolve quantas proposições mudaram. `completa` ({ sess, prop }; só no botão "Atualizar
+ * Destaques"): sessão ou proposição que ainda não está no servidor é gravada; a conferência automática não recria o que
+ * alguém apagou.
+ */
+async function gravarDestaquesOficiais(sessId, novosPorChave, quando, { completa = null } = {}) {
+  const base = `${FIREBASE_URL}/sessoes/${encodeURIComponent(sessId)}`;
+  const rp = await fetch(`${base}/proposicoes.json`);
+  if (!rp.ok) throw new Error(`Firebase HTTP ${rp.status}`);
+  const remotas = await rp.json();
+  const upd = {};
+  let mudaram = 0, achou = false;
+  for (const [pKey, pr] of fbEntradas(remotas)) {
+    if (!pr || !novosPorChave.has(pr.chave)) continue;
+    achou = true;
+    const plano = planoDestaquesOficiais(pKey, pr.destaques, novosPorChave.get(pr.chave));
+    if (Object.keys(plano).length) { Object.assign(upd, plano); mudaram++; }
+    if (completa || !pr.ultimaSync || Object.keys(plano).length) upd[`proposicoes/${pKey}/ultimaSync`] = quando;
+  }
+  if (completa && !achou) {
+    const rs = await fetch(`${base}.json?shallow=true`);
+    if (!rs.ok) throw new Error(`Firebase HTTP ${rs.status}`);
+    if (!(await rs.json())) { await fbSalvar({ ...completa.sess, proposicoes: completa.sess.proposicoes.map(p => (p && p.chave === completa.prop.chave ? completa.prop : p)) }); return 1; }
+    upd[`proposicoes/${fbProximaPosicao(remotas)}`] = completa.prop;
+    mudaram = 1;
+  }
+  if (Object.keys(upd).length) {
+    const r = await fetch(`${base}.json`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd) });
+    if (!r.ok) throw new Error(`Firebase HTTP ${r.status}`);
+  }
+  return mudaram;
+}
+
 function mostrarEstadoConferencia(texto, girando) {
   const t = document.getElementById('dest-auto-texto');
   if (t) t.textContent = texto;
@@ -1153,21 +1183,7 @@ async function atualizarDestaquesDeTodos({ manual = false } = {}) {
     _opsSessaoEmVoo++;
     try {
       // Servidor: só os campos oficiais, num PATCH multi-caminho
-      const base = `${FIREBASE_URL}/sessoes/${encodeURIComponent(sess.id)}`;
-      const rp = await fetch(`${base}/proposicoes.json`);
-      if (!rp.ok) throw new Error(`Firebase HTTP ${rp.status}`);
-      const remotas = await rp.json();
-      const upd = {};
-      for (const [pKey, pr] of fbEntradas(remotas)) {
-        if (!pr || !novosPorChave.has(pr.chave)) continue;
-        const plano = planoDestaquesOficiais(pKey, pr.destaques, novosPorChave.get(pr.chave));
-        if (Object.keys(plano).length) { Object.assign(upd, plano); res.mudaram++; }
-        if (!pr.ultimaSync || Object.keys(plano).length) upd[`proposicoes/${pKey}/ultimaSync`] = quando;
-      }
-      if (Object.keys(upd).length) {
-        const r = await fetch(`${base}.json`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(upd) });
-        if (!r.ok) throw new Error(`Firebase HTTP ${r.status}`);
-      }
+      res.mudaram = await gravarDestaquesOficiais(sess.id, novosPorChave, quando);
       // Cópia local (a sessão pode ter sido trocada pelo sync de 20 s por outro objeto com o mesmo id)
       const atual = app.sessaoAtual;
       if (atual?.id === sess.id) {
@@ -2875,10 +2891,58 @@ async function gerarAnalise({ prompt, infoEmenda, modelo, apiKey, provedorId = '
   }
 }
 
+/** O destaque (sessão, proposição e número) é o que está aberto no modal agora? */
+function destaqueNoModal(sessId, chaveProp, numero) {
+  return document.getElementById('modal-destaque')?.style.display !== 'none' && app.sessaoAtual?.id === sessId
+    && app.proposicaoAtiva?.chave === chaveProp && String(app.destinqueAtivo?.numero) === String(numero);
+}
+
+/**
+ * Guarda a análise que a IA devolveu (22/12/2026). A geração leva de segundos a minutos, e nesse meio-tempo a pessoa
+ * pode ter aberto outro destaque, fechado o modal (a sincronização troca então os objetos da sessão) ou mudado de
+ * sessão, e um colega pode ter gravado outros destaques. Por isso:
+ *   - o resultado vai para o destaque EM QUE A GERAÇÃO COMEÇOU, achado de novo pela chave e pelo número;
+ *   - os campos da tela só mudam se é esse o destaque aberto;
+ *   - no Firebase vão só os campos gerados desse destaque, nunca a sessão inteira.
+ * Devolve true se o Firebase confirmou a gravação.
+ */
+async function guardarAnaliseGerada(sessao, prop, d, gerado) {
+  const mesma = app.sessaoAtual?.id === sessao.id;
+  const atual = mesma ? app.sessaoAtual : sessao;
+  const pAtual = atual.proposicoes.find(p => p && p.chave === prop.chave) || prop;
+  const dAtual = (pAtual.destaques || []).find(x => x && String(x.numero) === String(d.numero)) || d;
+  const aberto = destaqueNoModal(sessao.id, prop.chave, d.numero);
+  for (const x of new Set([d, dAtual, ...(aberto ? [app.destinqueAtivo] : [])])) Object.assign(x, gerado);
+  if (aberto) {
+    for (const [campo, id] of [['votoSim', 'campo-voto-sim'], ['votoNao', 'campo-voto-nao'], ['explicacao', 'campo-explicacao']]) {
+      const el = document.getElementById(id);
+      if (el && campo in gerado) el.value = gerado[campo];
+    }
+  }
+  _opsSessaoEmVoo++;   // a sincronização de 20 s espera a gravação
+  try {
+    await salvarSessaoLocal(atual);
+    // o destaque gerado muda a cor (e a posição) do item na lista lateral na hora
+    try { if (mesma) { renderizarProposicoesSidebar(); renderizarDestaques(); } } catch (_) {}
+    // Uma falha de rede passageira não pode custar a análise: sem gravar, a próxima sincronização traria o destaque vazio.
+    for (let tentativa = 1; ; tentativa++) {
+      try { await fbSalvarDestaque(atual, pAtual, dAtual, Object.keys(gerado)); break; }
+      catch (e) { if (tentativa >= 3) throw e; await new Promise(r => setTimeout(r, 1500 * tentativa)); }
+    }
+    atualizarStatusSync('ok');
+    return true;
+  } catch (e) {
+    console.warn('Firebase indisponível:', e.message);
+    atualizarStatusSync('offline');
+    return false;
+  } finally { _opsSessaoEmVoo--; }
+}
+
 async function gerarExplicacaoIA() {
-  const d    = app.destinqueAtivo;
-  const prop = app.proposicaoAtiva;
-  if (!d || !prop) return;
+  const d      = app.destinqueAtivo;
+  const prop   = app.proposicaoAtiva;
+  const sessao = app.sessaoAtual;
+  if (!d || !prop || !sessao) return;
 
   const key = app.config.apiKey;
   if (!key) {
@@ -2979,28 +3043,17 @@ async function gerarExplicacaoIA() {
       return texto;
     }
 
-    // Preenche os três campos visuais e salva no objeto
-    if (resultado.votoSim) {
-      const campo = document.getElementById('campo-voto-sim');
-      if (campo) campo.value = resultado.votoSim;
-      d.votoSim = resultado.votoSim;
-    }
-    if (resultado.votoNao) {
-      const campo = document.getElementById('campo-voto-nao');
-      if (campo) campo.value = resultado.votoNao;
-      d.votoNao = resultado.votoNao;
-    }
-    if (resultado.explicacao) {
-      const explicacaoFormatada = formatarExplicacao(resultado.explicacao);
-      const campo = document.getElementById('campo-explicacao');
-      if (campo) campo.value = explicacaoFormatada;
-      d.explicacao = explicacaoFormatada;
-    }
-
-    await salvarSessao(app.sessaoAtual);
-    // destaque gerado: o item da lista lateral muda de cor (e de posição) na hora
-    try { renderizarProposicoesSidebar(); } catch (_) {}
-    mostrarToast('Análise gerada com sucesso!', 'sucesso');
+    // Vai para o destaque em que a geração começou, mesmo que outro esteja aberto agora (guardarAnaliseGerada)
+    const gerado = {
+      ...(resultado.votoSim ? { votoSim: resultado.votoSim } : {}),
+      ...(resultado.votoNao ? { votoNao: resultado.votoNao } : {}),
+      ...(resultado.explicacao ? { explicacao: formatarExplicacao(resultado.explicacao) } : {}),
+      ...(propAnalise !== prop && d.analisadoSobre ? { analisadoSobre: d.analisadoSobre } : {}),
+    };
+    const salvou = await guardarAnaliseGerada(sessao, prop, d, gerado);
+    const qual = destaqueNoModal(sessao.id, prop.chave, d.numero) ? '' : ` (${d.numero} do ${prop.chave})`;
+    if (salvou) mostrarToast(`Análise gerada com sucesso!${qual}`, 'sucesso');
+    else mostrarToast(`Análise gerada${qual}, mas salva só neste computador: o Firebase não respondeu. Abra o destaque e clique em Salvar.`, 'aviso');
 
   } catch (err) {
     console.error('Erro IA:', err);
@@ -3446,14 +3499,10 @@ function fbProximaPosicao(lista) {
  *  objeto, o código regravava a SESSÃO INTEIRA, que é o last-write-wins de que
  *  este PATCH existe para fugir. Agora, o que não existe no servidor é
  *  ACRESCENTADO no fim da lista, sem tocar em nada do que já está lá. */
-async function fbSalvarDestaque(sessao, prop, d) {
+async function fbSalvarDestaque(sessao, prop, d, nomes = ['votoSim', 'votoNao', 'explicacao', 'orientacao']) {
   const base = `${FIREBASE_URL}/sessoes/${sessao.id}`;
-  const campos = {
-    votoSim:    d.votoSim    || '',
-    votoNao:    d.votoNao    || '',
-    explicacao: d.explicacao || '',
-    orientacao: d.orientacao || '',
-  };
+  // `nomes`: a análise da IA grava só o que gerou (a orientação que um colega escreveu nesse meio-tempo fica)
+  const campos = Object.fromEntries(nomes.map(n => [n, d[n] || '']));
   const gravar = async (caminho, corpo, metodo = 'PATCH') => {
     const r = await fetch(`${base}/${caminho}.json`, {
       method: metodo, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),

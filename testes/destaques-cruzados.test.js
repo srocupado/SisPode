@@ -92,7 +92,7 @@ ctx.globalThis = ctx;
 vm.createContext(ctx);
 vm.runInContext(['pauta-parser.js', 'mpv.js', 'panel.js', 'destaques-cruzados.js'].map(f => fs.readFileSync(path.join(RAIZ, f), 'utf8')).join('\n;\n'), ctx, { filename: 'painel.js' });
 const av = e => vm.runInContext(e, ctx);
-av('app.sessaoAtual = { id: "teste", titulo: "Sessão — 10/12/2026", proposicoes: [] }; salvarSessao = async () => {};');
+av('app.sessaoAtual = { id: "teste", titulo: "Sessão — 10/12/2026", proposicoes: [] }; salvarSessaoLocal = async () => {}; dcGravarEscolha = async (s, p, k, e) => { globalThis.__escolha = [p.chave, k, e]; };');
 
 /** Roda a rotina e responde a janela com `resposta` ('usar' | 'manter' | 'desligar'), se ela abrir. */
 async function rodar(d, prop, resposta) {
@@ -129,7 +129,7 @@ const lidoComo = (info, cod) => !!info && new TextDecoder().decode(info.pdfBuffe
   ok(!pedidos.some(u => /codteor=1557096|idProposicao=2119881/.test(u)), 'nada da PEC 287 é lido');
   ok(x.r.prop.chave === 'PEC 26/2026' && /transparência remuneratória/.test(x.r.prop.ementa) && x.r.infoEmenda.referenciaLeg === 'inciso VI do § 21 do art. 166 da Constituição Federal, constante do art. 1º da PEC nº 26/2026',
     'a análise descreve a PEC 26/2026 e procura o dispositivo como o destaque o escreve');
-  ok(PEC287.cruzamentos && PEC287.cruzamentos['PEC 26/2026'] === 'usar' && DTQ19.analisadoSobre === 'PEC 26/2026', 'a escolha fica gravada na proposição da sessão');
+  ok(PEC287.cruzamentos && PEC287.cruzamentos['PEC-26-2026'] === 'usar' && DTQ19.analisadoSobre === 'PEC 26/2026', 'a escolha fica gravada na proposição da sessão, com chave que o Firebase aceita (sem "/")');
   ctx.__i = x.r.infoEmenda; ctx.__pa = x.r.prop; ctx.__d = DTQ19;
   const pr = av('montarPrompt(__d, __pa, __i)');
   ok(/Proposição: PEC 26\/2026 — Altera a Constituição Federal para dispor sobre transparência/.test(pr) && /TEXTO APROVADO PELO SENADO FEDERAL/.test(pr) && /INCISO VI DO § 21 DO ART\. 166/.test(pr),
@@ -142,7 +142,7 @@ const lidoComo = (info, cod) => !!info && new TextDecoder().decode(info.pdfBuffe
 
   const P2 = { ...PEC287, cruzamentos: undefined };
   const z = await rodar(DTQ19, P2, 'manter');
-  ok(z.abriu && z.r === null && P2.cruzamentos['PEC 26/2026'] === 'manter', '"Manter na PEC 287": devolve null (fluxo normal) e lembra');
+  ok(z.abriu && z.r === null && P2.cruzamentos['PEC-26-2026'] === 'manter', '"Manter na PEC 287": devolve null (fluxo normal) e lembra');
   const z2 = await rodar(DTQ22, P2, 'usar');
   ok(!z2.abriu && z2.r === null, '…e não pergunta de novo nos demais destaques');
 

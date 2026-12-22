@@ -67,7 +67,7 @@ ok(plano['proposicoes/4/destaques/2/ativo'] === false && plano['proposicoes/4/de
 ok(Object.keys(F.planoDestaquesOficiais('4', remotos, [])).length === 0, 'página vazia para item que tinha destaques: falha da Câmara, nada muda');
 
 // rodada completa
-const sess = { id: 'pauta-17-12-2026', data: '2026-12-17T12:00:00.000Z', proposicoes: [
+const sess = { id: 'pauta-17-12-2026', data: new Date().toISOString(), proposicoes: [
   { chave: 'PL-1-2026', sigla: 'PL', idCamara: 11, destaques: [], ultimaSync: null },
   { chave: 'PL-2-2026', sigla: 'PL', idCamara: 22, destaques: [D('DTQ 1', 'Em tramitação', true, { explicacao: 'local' })], ultimaSync: '2026-12-17T10:00:00Z' },
   { chave: 'REQ-4689-2026', sigla: 'REQ', idCamara: 22, projetoUrgenciado: { sigla: 'PL', numero: '2', ano: '2026' }, destaques: [] },
