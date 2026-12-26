@@ -3,7 +3,7 @@
 // MODO AUTOMÁTICO (/auto on | off) — pedido de 26/11/2026.
 //
 // Com o modo ligado, toda convocação de sessão deliberativa que sai COM pauta dispara, sem ninguém pedir, o que
-// a equipe fazia à mão com /importar, /analisar e /exportar:
+// a equipe fazia à mão com /importar, /analisar e /pauta:
 //   1. a pauta oficial da sessão entra no SisPode (se a equipe já a importou, fica a da equipe — nada é
 //      sobrescrito), com o responsável mantido para a matéria que volta à pauta e sorteio para as demais;
 //   2. as matérias sem nota são analisadas, na chave do ADMINISTRADOR (as que já têm nota não são refeitas);
@@ -193,7 +193,7 @@ async function rotinaAuto(ev, cfg, { retomar = false, atualizar = false } = {}) 
     const chavesIA = cfg.chaves ? cfg.chaves() : [];
     let r = null;
     for (let i = 1; i <= TENTATIVAS_PDF; i++) {
-      // a vez no painel (um trabalho por vez: /analisar, /exportar e /avulsa usam o mesmo navegador)
+      // a vez no painel (um trabalho por vez: /analisar, /pauta e /avulsa usam o mesmo navegador)
       let vez = false;
       for (let k = 0; k < ESPERA_WORKER_MAX && !(vez = cfg.travar()); k++) await esperar(ESPERA_WORKER_MS);
       if (!vez) throw new Error('o painel ficou ocupado por mais de 40 minutos');
@@ -204,7 +204,7 @@ async function rotinaAuto(ev, cfg, { retomar = false, atualizar = false } = {}) 
       if (i < TENTATIVAS_PDF) await esperar(INTERVALO_PDF_MS);
     }
     if (r.semPdf) {
-      await editar(`⚠️ Modo automático: a Câmara ainda não pôs o PDF da pauta na página da ${sessaoBR(ev)}. Quando sair, importe pelo calendário do Plenário (na extensão) ou com /importar; depois, /analisar e /exportar.`);
+      await editar(`⚠️ Modo automático: a Câmara ainda não pôs o PDF da pauta na página da ${sessaoBR(ev)}. Quando sair, importe pelo calendário do Plenário (na extensão) ou com /importar; depois, /analisar e /pauta.`);
       await fim({ erro: 'PDF da pauta não publicado' });
       return { erro: 'PDF da pauta não publicado' };
     }
@@ -223,7 +223,7 @@ async function rotinaAuto(ev, cfg, { retomar = false, atualizar = false } = {}) 
   } catch (e) {
     console.error(`[auto] rotina da sessão ${ev.id} falhou:`, e);
     // Não se sabe em que ponto parou: a pauta pode já estar importada (e /importar de novo pediria para sobrescrever).
-    const msg = `⚠️ Modo automático: não consegui preparar a ${pautaBR(ev)} (${e.message}). O que já foi feito está salvo. Se a pauta já aparece no /pauta, termine com /analisar e /exportar; se não, ${ev.pdf ? 'mande o PDF de novo' : 'comece por /importar'}.`;
+    const msg = `⚠️ Modo automático: não consegui preparar a ${pautaBR(ev)} (${e.message}). O que já foi feito está salvo. Se a pauta já aparece no /trocarpauta, termine com /analisar e /pauta; se não, ${ev.pdf ? 'mande o PDF de novo' : 'comece por /importar'}.`;
     if (status) await editar(msg); else await cfg.api.sendMessage(destino, msg).catch(() => {});
     await fim({ erro: String(e.message || e).slice(0, 300) });
     return { erro: e.message };
@@ -245,7 +245,7 @@ async function retomarRotinasInterrompidas(cfg) {
     if (!reg || !reg.iniciadaEm || reg.terminadaEm) continue;
     const ev = { id, data: reg.data, hora: reg.hora || '', ...(reg.pdf ? { ehPdf: true, titulo: reg.titulo || '', por: reg.por || '' } : {}) };
     if (reg.pdf) {   // PDF mandado no grupo: o arquivo não fica guardado — não há como retomar sozinho
-      if (reg.statusMid && reg.statusChat) await cfg.api.editMessageText(reg.statusChat, reg.statusMid, `⚠️ Modo automático: a preparação da ${pautaBR(ev)} foi interrompida (o bot reiniciou no meio). Se a pauta já aparece no /pauta, termine com /analisar e /exportar; se não, mande o PDF de novo.`).catch(() => {});
+      if (reg.statusMid && reg.statusChat) await cfg.api.editMessageText(reg.statusChat, reg.statusMid, `⚠️ Modo automático: a preparação da ${pautaBR(ev)} foi interrompida (o bot reiniciou no meio). Se a pauta já aparece no /trocarpauta, termine com /analisar e /pauta; se não, mande o PDF de novo.`).catch(() => {});
       await gravar(`${ROTINAS}/${id}`, { erro: 'foi interrompida', terminadaEm: new Date().toISOString() }).catch(() => {});
       feitas.push({ id, erro: 'foi interrompida' });
       continue;
@@ -254,7 +254,7 @@ async function retomarRotinasInterrompidas(cfg) {
     if (aindaVem && (reg.tentativas || 1) < MAX_TENTATIVAS) { feitas.push({ id, ...(await rotinaAuto(ev, cfg, { retomar: true, atualizar: !!reg.atualizar })) }); continue; }
     // não dá mais para retomar: fecha o registro e tira o "preparando…" do grupo
     const motivo = aindaVem ? 'foi interrompida duas vezes' : 'foi interrompida e a sessão já começou';
-    if (reg.statusMid && reg.statusChat) await cfg.api.editMessageText(reg.statusChat, reg.statusMid, `⚠️ Modo automático: a preparação da pauta da ${sessaoBR(ev)} ${motivo}. Se ainda for preciso, use /importar, /analisar e /exportar.`).catch(() => {});
+    if (reg.statusMid && reg.statusChat) await cfg.api.editMessageText(reg.statusChat, reg.statusMid, `⚠️ Modo automático: a preparação da pauta da ${sessaoBR(ev)} ${motivo}. Se ainda for preciso, use /importar, /analisar e /pauta.`).catch(() => {});
     await gravar(`${ROTINAS}/${id}`, { erro: motivo, terminadaEm: new Date().toISOString() }).catch(() => {});
     feitas.push({ id, erro: motivo });
   }

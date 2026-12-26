@@ -75,13 +75,13 @@ aquecerRegimento();    // pré-carrega o Regimento Interno (consulta instantâne
 const TEXTO_AJUDA =
   'SisPode Bot — Liderança do Podemos na Câmara\n\n' +
   'Comandos:\n' +
-  '/pauta — lista as pautas do SisPode para ESCOLHER qual usar; botão "Buscar on-line" consulta o site da Câmara (semanal + Ordem do Dia)\n' +
+  '/pauta — PDF institucional da pauta em uso, com as análises\n' +
+  '/trocarpauta — lista as pautas do SisPode para ESCOLHER qual usar; botão "Buscar on-line" consulta o site da Câmara (semanal + Ordem do Dia)\n' +
   '/importar — importa a Pauta da Semana do site para o SisPode (pede confirmação)\n' +
   '(também importo uma pauta se você me ENVIAR O PDF dela aqui no privado)\n' +
   '/ordemdodia — importa a Ordem do Dia (pauta diária) da sessão de hoje\n' +
   '/listar — lista os itens da pauta em uso\n' +
   '/analisar — gera as notas técnicas da pauta importada (na sua chave; pede confirmação)\n' +
-  '/exportar — gera o PDF institucional da pauta com as análises\n' +
   '/avulsa PL 1234/2025 — nota técnica de proposição FORA da pauta, em PDF institucional (sem índice), para conteúdo avulso ao parlamentar. Aceita o número, o link da Câmara, ou /avulsa e depois o PDF da proposição; também entende o pedido por texto ou voz ("gerar uma nota avulsa do PLP 42 de 2023") (no privado; na sua chave; pede confirmação)\n' +
   '/perguntar PL 1234/2026 <pergunta> — pergunta sobre um item da pauta (usa a nota técnica e os documentos da matéria)\n' +
   '/perguntar <pergunta> — pergunta sobre a pauta em geral\n' +
@@ -638,7 +638,7 @@ bot.callbackQuery(/^relv:(s|n):(\d+)$/, async ctx => {
   } finally { relatoriosEmCurso.delete(eventoId); }
 });
 
-// ---------- FASE 1: /pauta ----------
+// ---------- FASE 1: consulta da pauta no site ----------
 
 /** Cabeçalho com o quadro completo: período, situação da semana e importação. */
 function quadroPauta(r) {
@@ -673,7 +673,7 @@ async function ofertaOrdemDoDia() {
     // trabalhando nela)? Então NÃO oferece importação — aponta para a existente.
     const ja = await verificarJaImportada(odd.parsed).catch(() => ({ importada: false }));
     if (ja.importada) {
-      return { linha: `\n\n📌 Hoje há sessão com Ordem do Dia (${n} itens) — os itens já estão na pauta "${ja.titulo}" do SisPode (${ja.iguais}/${ja.total} coincidem). Escolha-a no /pauta.`, kb: null };
+      return { linha: `\n\n📌 Hoje há sessão com Ordem do Dia (${n} itens) — os itens já estão na pauta "${ja.titulo}" do SisPode (${ja.iguais}/${ja.total} coincidem). Escolha-a no /trocarpauta.`, kb: null };
     }
     const kb = new InlineKeyboard().text('📥 Importar Ordem do Dia de hoje', `oddimp:${eventos[0].id}:${hoje}`);
     return { linha: `\n\n📌 Mas HOJE há sessão com Ordem do Dia publicada (${n} itens) — é a pauta do dia, mais atual que a semanal.`, kb };
@@ -683,11 +683,12 @@ async function ofertaOrdemDoDia() {
   }
 }
 
-// ---------- /pauta — FIREBASE PRIMEIRO; busca on-line só sob demanda ----------
-// O SisPode (Firebase) é a fonte de trabalho da equipe. O /pauta lista o que
+// ---------- /trocarpauta — FIREBASE PRIMEIRO; busca on-line só sob demanda ----------
+// Chamava-se /pauta até 26/12/2026: quem digitava /pauta esperava o PDF da pauta, que é o que ele entrega agora.
+// O SisPode (Firebase) é a fonte de trabalho da equipe. O /trocarpauta lista o que
 // existe lá e deixa ESCOLHER qual usar; a consulta ao site da Câmara (pauta
 // semanal + Ordem do Dia) só roda quando o usuário toca em "Buscar on-line".
-async function cmdPauta(ctx) {
+async function cmdTrocarPauta(ctx) {
   await ctx.replyWithChatAction('typing');
   try {
     const pautas = await ultimasPautas(6).catch(() => []);
@@ -703,7 +704,7 @@ async function cmdPauta(ctx) {
         const marca = atual && atual.id === p.id ? '✅ ' : '';
         kb.text(
           // Nome dado pela equipe primeiro (renomear no painel grava em `nome`)
-          // — é o MESMO título que a extensão e o /exportar exibem.
+          // — é o MESMO título que a extensão e o PDF exibem.
           `${marca}${tipo} ${p.nome || p.periodo || p.titulo || p.id} · ${(p.itens || []).length} itens${analises ? ` · ${analises} análises` : ''}`.slice(0, 62),
           `pusar:${token}`).row();
       }
@@ -711,15 +712,15 @@ async function cmdPauta(ctx) {
     kb.text('🔎 Buscar on-line (site da Câmara)', 'pbusca').row();
     return ctx.reply(
       pautas.length
-        ? '📚 Pautas no SisPode — toque numa para USAR (vale para /listar, /perguntar, /analisar e /exportar), ou busque on-line se estiver atrás de pauta nova:'
+        ? '📚 Pautas no SisPode — toque numa para USAR (vale para /pauta, /listar, /perguntar e /analisar), ou busque on-line se estiver atrás de pauta nova:'
         : 'Nenhuma pauta no SisPode ainda — busque on-line para importar:',
       { reply_markup: kb });
   } catch (e) {
-    console.error('/pauta falhou:', e);
+    console.error('/trocarpauta falhou:', e);
     return ctx.reply(`Erro ao listar as pautas: ${e.message}`);
   }
 }
-bot.command('pauta', cmdPauta);
+bot.command('trocarpauta', cmdTrocarPauta);
 
 // "Buscar on-line": consulta o site (Pauta da Semana) E a Ordem do Dia de hoje.
 async function buscaOnline(ctx) {
@@ -1382,7 +1383,7 @@ bot.command('agregar', async ctx => {
   }
 });
 
-// ---------- /analisar e /exportar (worker Puppeteer — código do painel) ----------
+// ---------- /analisar e /pauta (worker Puppeteer — código do painel) ----------
 let _workerOcupado = false;          // um trabalho de painel por vez
 const analisePendente = new Map();   // token → { pautaId, titulo, ts }
 
@@ -1444,6 +1445,7 @@ bot.callbackQuery(/^ana:(ok|no):([a-f0-9]+)$/, async ctx => {
   }
 });
 
+/** /pauta: o PDF institucional da pauta em uso (o /exportar de antes, que segue valendo). */
 async function cmdExportar(ctx) {
   if (_workerOcupado) return ctx.reply('Já há uma geração/exportação em andamento — aguarde terminar.');
   _workerOcupado = true;   // antes de qualquer await (ver a trava em ana:ok)
@@ -1452,7 +1454,7 @@ async function cmdExportar(ctx) {
     await ctx.replyWithChatAction('typing');
     const pauta = await pautaDoUsuario(ctx.from.id);
     if (!pauta) return await ctx.reply('Nenhuma pauta importada no SisPode ainda. Use /importar.');
-    aviso = await ctx.reply(`📄 Gerando o PDF institucional de "${pauta.nome || pauta.titulo}"… (1–3 min)`);
+    aviso = await ctx.reply(`📄 Gerando o PDF institucional de "${pauta.nome || pauta.titulo}"… (1–3 min)\nQuer outra pauta? /trocarpauta`);
     const r = await exportarPdfPauta({ perfil: getPerfil(ctx.from.id), pautaId: pauta.id });
     await ctx.replyWithChatAction('upload_document');
     await ctx.replyWithDocument(
@@ -1460,14 +1462,14 @@ async function cmdExportar(ctx) {
       { caption: `${r.titulo} — ${r.numItens} itens · PDF institucional gerado pelo SisPode Bot` });
     await ctx.api.deleteMessage(aviso.chat.id, aviso.message_id).catch(() => {});
   } catch (e) {
-    console.error('/exportar falhou:', e);
+    console.error('/pauta (PDF) falhou:', e);
     if (aviso) await ctx.api.editMessageText(aviso.chat.id, aviso.message_id, `Erro ao gerar o PDF: ${e.message}`).catch(() => {});
     else await ctx.reply(`Erro ao gerar o PDF: ${e.message}`).catch(() => {});
   } finally {
     _workerOcupado = false;
   }
 }
-bot.command('exportar', cmdExportar);
+bot.command(['pauta', 'exportar'], cmdExportar);
 
 // ---------- /avulsa — nota técnica de proposição FORA da pauta (PDF institucional sem índice) ----------
 // O servidor manda o número, o link da Câmara ou o PDF da proposição; o bot identifica, mostra o que achou
@@ -1632,7 +1634,7 @@ async function pautaPdfNoGrupo(ctx) {
     if (!ehPautaReconhecida(parsed)) return;
     const docFb = montarPautaFirebase(parsed, `bot-telegram (${nomeDe(ctx)})`, doc.file_name || 'pauta.pdf');
     if (await pautaJaExiste(docFb.id)) {
-      return ctx.reply(`📋 Essa pauta já está no SisPode (${docFb.titulo}, ${docFb.itens.length} ${docFb.itens.length === 1 ? 'item' : 'itens'}) — nada a refazer. Para o material: /exportar; para notas que faltem: /analisar.`,
+      return ctx.reply(`📋 Essa pauta já está no SisPode (${docFb.titulo}, ${docFb.itens.length} ${docFb.itens.length === 1 ? 'item' : 'itens'}) — nada a refazer. Para o material: /pauta; para notas que faltem: /analisar.`,
         { reply_parameters: { message_id: ctx.message.message_id } }).catch(() => {});
     }
     const ev = { id: `pdf-${docFb.id}`, data: '', hora: '', titulo: docFb.titulo, por: nomeDe(ctx), pdf: { base64: bytes.toString('base64'), nome: doc.file_name || 'pauta.pdf' } };
@@ -2183,19 +2185,19 @@ async function cmdListarItens(ctx) {
   if (!pauta) return ctx.reply('Nenhuma pauta importada no SisPode ainda. Use /importar.');
   return responderLongo(ctx,
     `📋 ${rotuloPauta(pauta)}${pauta.uploadedBy ? ` por ${pauta.uploadedBy}` : ''}\n` +
-    `ℹ️ Para trocar de pauta (ou buscar on-line), use /pauta.\n\n${await linhasItensPauta(pauta)}`);
+    `ℹ️ Para trocar de pauta (ou buscar on-line), use /trocarpauta.\n\n${await linhasItensPauta(pauta)}`);
 }
 // /listar existia só via linguagem natural; registra o comando com barra
 // (funciona no privado E no grupo) + aliases comuns.
 bot.command(['listar', 'lista', 'itens'], cmdListarItens);
 
-// Fixa a pauta escolhida (botões do /pauta) como ATIVA do usuário e mostra os itens.
+// Fixa a pauta escolhida (botões do /trocarpauta) como ATIVA do usuário e mostra os itens.
 bot.callbackQuery(/^pusar:([a-f0-9]+)$/, async ctx => {
   await ctx.answerCallbackQuery();
   const esc = pautaEscolha.get(ctx.match[1]);
   pautaEscolha.delete(ctx.match[1]);
   if (!esc || Date.now() - esc.ts > IMPORT_TTL) {
-    return ctx.reply('Escolha expirada — use /pauta de novo.');
+    return ctx.reply('Escolha expirada — use /trocarpauta de novo.');
   }
   const pauta = await pautaPorId(esc.id);
   if (!pauta) return ctx.reply('Não encontrei essa pauta no SisPode (pode ter sido removida).');
@@ -2204,7 +2206,7 @@ bot.callbackQuery(/^pusar:([a-f0-9]+)$/, async ctx => {
   limparMemoria(ctx.from.id);    // idem para a memória do assistente
   return responderLongo(ctx,
     `✅ Agora você está usando: ${rotuloPauta(pauta)}.\n` +
-    `Vale para /listar, /perguntar, /analisar e /exportar.\n\n${await linhasItensPauta(pauta)}`);
+    `Vale para /pauta (PDF), /listar, /perguntar e /analisar.\n\n${await linhasItensPauta(pauta)}`);
 });
 
 // ---------- /ordemdodia — importa a Ordem do Dia (pauta diária) da sessão ----------
@@ -2220,7 +2222,7 @@ async function cmdOrdemDoDia(ctx) {
     return ctx.reply(
       `📋 Ordem do Dia de hoje importada — ${(p.itens || []).length} itens` +
       (p.fonte === 'portal' ? ' (lidos da página da sessão no portal: a API da Câmara está fora)' : '') + '. ' +
-      'Agora é a pauta de referência do dia: use /listar, /perguntar, /analisar ou /exportar.');
+      'Agora é a pauta de referência do dia: use /pauta (PDF), /listar, /perguntar ou /analisar.');
   } catch (e) {
     console.error('/ordemdodia falhou:', e);
     return ctx.reply(`Erro ao importar a Ordem do Dia: ${e.message}`);
@@ -2485,7 +2487,7 @@ bot.callbackQuery(/^oddimp:(\d+):(\d{4}-\d{2}-\d{2})$/, async ctx => {
     return ctx.editMessageText(
       `📋 Ordem do Dia importada — ${(doc.itens || []).length} itens` +
       (doc.fonte === 'portal' ? ' (lidos da página da sessão no portal: a API da Câmara está fora)' : '') + '. ' +
-      'Agora é a pauta de referência do dia: /listar, /perguntar, /analisar, /exportar.').catch(() => {});
+      'Agora é a pauta de referência do dia: /pauta (PDF), /listar, /perguntar, /analisar.').catch(() => {});
   } catch (e) {
     console.error('oddimp falhou:', e);
     return ctx.reply(`Erro ao importar a Ordem do Dia: ${e.message}`);
@@ -2498,7 +2500,7 @@ bot.callbackQuery(/^oddimp:(\d+):(\d{4}-\d{2}-\d{2})$/, async ctx => {
 async function executarDecisao(ctx, decisao) {
   switch (decisao.ferramenta) {
     case 'verificar_pauta': return buscaOnline(ctx);
-    case 'escolher_pauta':  return cmdPauta(ctx);
+    case 'escolher_pauta':  return cmdTrocarPauta(ctx);
     case 'importar_pauta':  return prepararImportacao(ctx);   // sempre com botão de confirmação
     case 'ordem_do_dia':    return cmdOrdemDoDia(ctx);
     case 'listar_itens':    return cmdListarItens(ctx);
@@ -2721,12 +2723,12 @@ async function tickCron() {
     }
     const p = r.pauta;
     // AVISO puro — sem botão de importar: quem decide importar/usar é o
-    // analista, pelo /pauta (lista do SisPode + "Buscar on-line").
+    // analista, pelo /trocarpauta (lista do SisPode + "Buscar on-line").
     const msg =
       `🆕 📋 Pauta nova da semana${p.periodo ? ` — ${p.periodo}` : ''}\n` +
       `${rotuloSituacao(r.situacao, p.periodo)}\n` +
       `${p.itens.length} itens identificados\n\n${resumoPauta(p)}\n\n` +
-      `Para importar ou usar: /pauta → 🔎 Buscar on-line.`;
+      `Para importar ou usar: /trocarpauta → 🔎 Buscar on-line.`;
 
     // Privado de cada analista. Quem nunca abriu conversa com o bot não pode
     // receber DM (regra do Telegram) — a falha individual é só logada.
@@ -2987,7 +2989,8 @@ bot.catch(err => console.error('Erro no bot:', err));
 // grupo). Sem isto, vale a lista velha do BotFather — que não se atualiza
 // quando o bot ganha comandos novos. Roda a cada subida (idempotente).
 const MENU_COMANDOS = [
-  { command: 'pauta',          description: 'Escolher a pauta do SisPode (ou buscar on-line)' },
+  { command: 'pauta',          description: 'PDF da pauta em uso, com as análises' },
+  { command: 'trocarpauta',    description: 'Escolher outra pauta do SisPode (ou buscar on-line)' },
   { command: 'listar',         description: 'Itens da pauta em uso' },
   { command: 'nota',           description: 'Nota técnica como está salva (ex.: /nota PL 1234/2026)' },
   { command: 'zap',            description: 'Mensagem de WhatsApp sobre o mérito (ex.: /zap PL 1234/2026)' },
@@ -2999,7 +3002,6 @@ const MENU_COMANDOS = [
   { command: 'importar',       description: 'Importar a Pauta da Semana do site' },
   { command: 'ordemdodia',     description: 'Importar a Ordem do Dia de hoje' },
   { command: 'analisar',       description: 'Gerar as notas técnicas (na sua chave)' },
-  { command: 'exportar',       description: 'PDF institucional da pauta' },
   { command: 'avulsa',         description: 'Nota técnica de proposição fora da pauta (PDF)' },
   { command: 'digest',         description: '📺 Radar de imprensa + minutas (assinantes)' },
   { command: 'rodaviva',       description: '📺 Resumo da entrevista do Roda Viva (segunda)' },

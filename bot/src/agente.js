@@ -173,7 +173,7 @@ FERRAMENTAS DE CONSULTA (o resultado volta para você continuar raciocinando):
 const CATALOGO_ACOES = `
 AÇÕES DO BOT (executam um fluxo pronto e encerram sua vez — use quando o usuário PEDIR a ação):
 - "verificar_pauta" {}: buscar on-line se há Pauta da Semana nova / Ordem do Dia de hoje.
-- "escolher_pauta" {}: listar as pautas guardadas para o usuário escolher qual usar.
+- "escolher_pauta" {}: listar as pautas guardadas para o usuário escolher ou TROCAR a que está em uso (o /trocarpauta).
 - "importar_pauta" {}: importar a Pauta da Semana (pede confirmação).
 - "ordem_do_dia" {}: importar a Ordem do Dia de hoje.
 - "ver_nota" {"pergunta":"PL 1234/2026"}: exibir a nota técnica INTEGRAL (verbatim) para o usuário.
@@ -187,7 +187,7 @@ AÇÕES DO BOT (executam um fluxo pronto e encerram sua vez — use quando o usu
 - "analisar" {}: gerar as notas técnicas da pauta (caro; pede confirmação).
 - "nota_avulsa" {"pergunta":"PLP 42/2023"}: gerar a nota técnica, em PDF, de UMA proposição que NÃO está na pauta (pede confirmação). Use quando pedirem para GERAR, FAZER ou PRODUZIR a nota de uma proposição específica, ou falarem em nota "avulsa". "ver_nota" só EXIBE nota que já existe de item da pauta.
 - "zap" {"pergunta":"PL 1234/2026"}: montar a MENSAGEM DE WHATSAPP sobre o mérito de uma proposição, a partir da nota já salva no SisPode (blocos por tema, tópicos curtos, pronta para copiar). Use quando pedirem a mensagem, o texto ou o resumo "de WhatsApp", "para o grupo" ou "o zap" de uma proposição. Não gera nota nova: sem nota salva, o bot avisa.
-- "exportar" {}: PDF institucional da pauta.
+- "exportar" {}: enviar o PDF institucional da pauta em uso, com as análises (o /pauta). Use quando pedirem a pauta em PDF ou "me manda a pauta".
 - "ajuda" {}: explicar o que o bot faz.`;
 
 function dataBrasilia() {

@@ -1,7 +1,7 @@
 // SisPode — Sistemas Legislativos · Autor: Vinicius Lara (VLQ) · © 2025-2026
 'use strict';
-// Pauta ATIVA por usuário — a escolhida no /sispode. Enquanto vigorar, todos os
-// comandos que dependem de "a pauta" (/perguntar, /listar, /analisar, /exportar)
+// Pauta ATIVA por usuário — a escolhida no /trocarpauta. Enquanto vigorar, todos os
+// comandos que dependem de "a pauta" (/pauta, /perguntar, /listar, /analisar)
 // usam ELA em vez da mais recente por uploadedAt. Sem escolha (ou expirada),
 // cai no padrão: a última importada. Estado em memória (reinício volta ao padrão).
 const { pautaPorId, pautaAtualImportada } = require('./pauta');
@@ -19,7 +19,7 @@ function pautaAtivaId(userId) {
   return null;
 }
 
-/** A pauta que o usuário está usando: a fixada no /sispode, ou a mais recente. */
+/** A pauta que o usuário está usando: a fixada no /trocarpauta, ou a mais recente. */
 async function pautaDoUsuario(userId) {
   const id = pautaAtivaId(userId);
   if (id) {

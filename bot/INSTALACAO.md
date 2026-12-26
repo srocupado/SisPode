@@ -61,7 +61,7 @@ node index.js
 ```
 
 Deve aparecer `SisPode Bot online como @seu_bot`. No Telegram, teste:
-`/start`, depois `/pauta`. Pare com `Ctrl+C`.
+`/start`, depois `/trocarpauta`. Pare com `Ctrl+C`.
 
 > **Se o bot não conectar:** redes corporativas às vezes bloqueiam
 > `api.telegram.org`. Teste no navegador da máquina:
@@ -92,7 +92,7 @@ Deve aparecer `SisPode Bot online como @seu_bot`. No Telegram, teste:
 Painel de Controle → Opções de Energia → **Nunca suspender**
 (o monitor pode desligar; a máquina não).
 
-## 7b. O worker do /analisar e /exportar
+## 7b. O worker do /analisar e /pauta
 
 O `npm install` baixa um **Chromium** (~170 MB) usado pelo bot como "worker":
 ele abre a própria extensão SisPode invisível e executa o painel de Análise

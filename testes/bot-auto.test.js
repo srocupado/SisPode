@@ -85,7 +85,7 @@ function ambiente({ ligado = true, respostas = [RESULTADO], ocupadoPor = 0, chav
     ok(a.execs[0].travaFechada && a.travaAberta(), 'o painel roda com a trava fechada (um trabalho por vez) e a devolve no fim');
     ok(a.env.map(e => e.tipo).join() === 'msg,doc,msg,msg' && a.env.every(e => e.chat === 'GRUPO'), 'o grupo recebe, nesta ordem: o aviso de início, o PDF, os apelidos e os itens do Podemos');
     ok(/^⚙️ Modo automático: preparando a pauta da sessão de 26\/11, 10h — importação, notas das matérias pendentes, PDF, apelidos e itens do Podemos\./.test(a.env[0].texto), 'o aviso de início diz de que sessão é e o que vem');
-    ok(a.env[1].doc.nome === 'Pauta  26112026.pdf' && a.env[1].doc.buf === RESULTADO.pdf && a.env[1].legenda === 'Pauta — 26/11/2026 — 6 itens · PDF institucional gerado pelo SisPode Bot', 'o PDF sai com o nome e a legenda do /exportar');
+    ok(a.env[1].doc.nome === 'Pauta  26112026.pdf' && a.env[1].doc.buf === RESULTADO.pdf && a.env[1].legenda === 'Pauta — 26/11/2026 — 6 itens · PDF institucional gerado pelo SisPode Bot', 'o PDF sai com o nome e a legenda do /pauta');
     ok(a.env[2].texto === RESULTADO.apelidos && a.env[3].texto === RESULTADO.podemos.texto, 'os apelidos e os itens do Podemos saem como a extensão os monta, prontos para colar no WhatsApp');
     const fim = a.edicoes.at(-1);
     ok(fim.id === 1 && /^✅ Modo automático — Pauta — 26\/11\/2026 \(6 itens\), sessão de 26\/11, 10h\.\n• Pauta: importada do site da Câmara\.\n• Notas: 6 de 6 com nota\.\n• Responsáveis: Daniel Roriz 1 · Pedro Ribeiro 3 · Suellen Ali 1 · sem responsável 1\.\n• Itens do Podemos: 1 \(mensagem abaixo\)\.\nO PDF é material de urgência: as notas geradas agora ainda não foram revisadas\.$/.test(fim.texto), 'o aviso de início vira o resumo: pauta, notas, carga de cada servidor, itens do Podemos e o lembrete de que as notas não foram revisadas');
@@ -132,7 +132,7 @@ function ambiente({ ligado = true, respostas = [RESULTADO], ocupadoPor = 0, chav
     // erro no painel
     const h = ambiente({ respostas: [new Error('A extensão mudou — funções não encontradas no painel: importarPautaPdf')] });
     const rh = await A.rotinaAuto(EV, h.cfg);
-    ok(rh.erro && h.travaAberta() && h.env.length === 1 && /^⚠️ Modo automático: não consegui preparar a pauta da sessão de 26\/11, 10h \(A extensão mudou[^)]*\)\. O que já foi feito está salvo\. Se a pauta já aparece no \/pauta, termine com \/analisar e \/exportar; se não, comece por \/importar\.$/.test(h.edicoes.at(-1).texto) && /A extensão mudou/.test(h.fb['/bot/auto_rotinas/83300'].erro),
+    ok(rh.erro && h.travaAberta() && h.env.length === 1 && /^⚠️ Modo automático: não consegui preparar a pauta da sessão de 26\/11, 10h \(A extensão mudou[^)]*\)\. O que já foi feito está salvo\. Se a pauta já aparece no \/trocarpauta, termine com \/analisar e \/pauta; se não, comece por \/importar\.$/.test(h.edicoes.at(-1).texto) && /A extensão mudou/.test(h.fb['/bot/auto_rotinas/83300'].erro),
       'erro no painel: o grupo é avisado com a causa e o caminho manual, a trava é devolvida e nada estoura');
     ok(A.cargaResponsaveis([]) === '' && A.nomePdf('') === 'pauta.pdf' && /sessão de 26\/11\.$|sessão de 26\/11…$/.test(A.textoProgresso({ data: '2026-11-26' }, { fase: 'pauta' })), 'textos de reserva: sem responsáveis, sem título e sessão sem hora');
   }
