@@ -26,12 +26,12 @@ as notas técnicas e os documentos oficiais.
 
 | Você envia | O bot faz |
 |---|---|
-| `/pauta` | Lista as pautas guardadas no **SisPode** (com nº de itens e análises prontas) para você **escolher qual usar** — a escolhida vale para `/listar`, `/perguntar`, `/analisar` e `/exportar` (por ~12h ou até trocar). O botão **🔎 Buscar on-line** consulta o site da Câmara (Pauta da Semana + Ordem do Dia de hoje) |
+| `/pauta` | Gera e envia o **PDF institucional** da pauta em uso com as análises (idêntico ao do painel) |
+| `/trocarpauta` | Lista as pautas guardadas no **SisPode** (com nº de itens e análises prontas) para você **escolher qual usar** — a escolhida vale para `/pauta`, `/listar`, `/perguntar` e `/analisar` (por ~12h ou até trocar). O botão **🔎 Buscar on-line** consulta o site da Câmara (Pauta da Semana + Ordem do Dia de hoje) |
 | `/importar` | Importa a Pauta da Semana do site para o SisPode (pede confirmação; avisa se for sobrescrever uma pauta editada pela equipe) |
 | `/ordemdodia` | Importa a **Ordem do Dia** (pauta *diária*) da sessão de hoje, direto da API da Câmara. Mais precisa que a semanal — é o que será votado no dia. Quando a sessão começa, o monitor oferece um botão para importar |
 | *(enviar um PDF de pauta no privado)* | O bot identifica os itens e oferece a importação — serve para a pauta do dashboard, que não fica em URL pública |
 | `/analisar` | Gera as notas técnicas da pauta importada — mesmo fluxo do "Gerar todas" do painel, rodando na **sua** chave (pede confirmação e mostra o progresso) |
-| `/exportar` | Gera e envia o **PDF institucional** da pauta com as análises (idêntico ao do painel) |
 | `/nota PL 1234/2026` | Mostra a **nota técnica como está salva** no painel — texto integral, **sem a IA reprocessar**. Use quando quer LER a nota (não perguntar sobre ela) |
 | `/zap PL 1234/2026` | Monta a **mensagem de WhatsApp sobre o mérito** a partir da nota salva (a NTA, se houver; senão a nota técnica): blocos por tema, tópicos curtos com os números, pronta para copiar. Também funciona com **PDF de nota técnica**: as nossas notas disparam sozinhas; outro PDF, com a legenda `zap` ou `/zap` em resposta ao arquivo. Se algum número da mensagem não estiver na nota, o bot avisa — **confira antes de enviar**. Em linguagem natural: "monta o zap do PL 1234/2026" (no grupo, mencionando o bot). Se a mensagem da nota atual já foi gerada (pelo bot ou pelo botão "WhatsApp" do painel), o bot manda a guardada; `/zap PL 1234/2026 regerar` gera outra |
 | `/perguntar PL 1234/2026 qual o impacto no SUS?` | A IA **responde** com base na nota técnica e nos documentos (texto elaborado, não a nota literal — para o texto integral use `/nota`) |
